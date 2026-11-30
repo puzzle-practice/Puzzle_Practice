@@ -1,0 +1,60 @@
+{
+  "reviewed": "2026-11-30",
+  "reason": "Jared confirmed that the submitted 1,797 score was a seven-pirate run and is ineligible for the eight-pirate record. Xiatch was listed with zero points. Keep both records as a backup; the removed entry is not an active global record.",
+  "introducedBy": "https://github.com/puzzle-practice/Puzzle_Practice/commit/9f6f9b92c59d0d349f8213ef6e7c150ccad315b6",
+  "previousRecordFrom": "9f6f9b9^:src/voyage-records/records.json",
+  "removed": {
+    "voyage": "woodhallow",
+    "ocean": "emerald",
+    "category": "Best score",
+    "crewSize": 8,
+    "value": 1797,
+    "date": "2026-11-23",
+    "time": "2026-11-23T18:09",
+    "pirates": [
+      "Dancter",
+      "Trushtsthtme",
+      "Jice",
+      "Imalioncub",
+      "Dien",
+      "Xioch",
+      "Kriosx",
+      "Xiatch"
+    ],
+    "pirateScores": [
+      371,
+      360,
+      340,
+      282,
+      279,
+      91,
+      74,
+      0
+    ],
+    "loot": [
+      131,
+      361,
+      682
+    ],
+    "source": "Sent in 2026-11-23 (record.txt)"
+  },
+  "restored": {
+    "voyage": "woodhallow",
+    "ocean": "emerald",
+    "category": "Best score",
+    "crewSize": 8,
+    "value": 1762,
+    "date": "2026-11-03",
+    "pirates": [
+      "Bkvi",
+      "Dyslexic",
+      "Gummyears",
+      "Kriosx",
+      "Ozpin",
+      "Tinathalard",
+      "Yassen",
+      "Zeagull"
+    ],
+    "source": "Given by Jared on 2026-11-07 (127-360-661)"
+  }
+}

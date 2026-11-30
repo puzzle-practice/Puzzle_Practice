@@ -2,5 +2,9 @@
   {
     "expedition": "woodhallow", "ocean": "emerald", "crewSize": 6, "date": "2026-11-02",
     "loot": [139, 0, 15], "players": ["Amizing", "Cono", "Kriosussy", "Mikethyson", "Mrraffo", "Rock"]
+  },
+  {
+    "expedition": "woodhallow", "ocean": "emerald", "crewSize": 8, "date": "2026-11-23",
+    "loot": [131, 361, 682], "players": ["Dancter", "Trushtsthtme", "Jice", "Imalioncub", "Dien", "Xioch", "Kriosx", "Xiatch"]
   }
 ]
