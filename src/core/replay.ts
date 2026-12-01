@@ -374,8 +374,8 @@ interface Playback {
 
 const formatSeconds = (seconds: number) => Math.floor(seconds / 60) + ':' + String(Math.round(seconds % 60)).padStart(2, '0');
 
-/** Puzzles whose replays can be saved as MP4 videos (an experiment, starting with Navigation). */
-const VIDEO_PUZZLES = new Set(['navigation']);
+/** Supplied by puzzles that offer video export, loaded with the puzzle's own code. */
+export type ReplayVideoExporter = Pick<typeof import('./video-export'), 'exportReplayVideo' | 'REPORT_SECONDS'>;
 
 /**
  * Fitting a video to a size limit (see saveVideo): the guess aims at 93% of it, and the video is made at the
@@ -489,6 +489,7 @@ export class ReplayRecorder {
     private readonly stepFrame?: () => void,
     private readonly settingsCodec: ReplaySettingsCodec = DEFAULT_SETTINGS_CODEC,
     private readonly canStartPlayback: () => boolean = () => true,
+    private readonly videoExporter?: ReplayVideoExporter,
   ) {
     const group = panel.historySection('replays', { title: 'Recorded controls and the run setup are included in shareable files' });
     this.picker.className = 'panel-select';
@@ -518,16 +519,16 @@ export class ReplayRecorder {
     .button('Report', () => void this.showSelectedReport(), {
       title: 'Show the duty report this replay ended with; click again to hide it', disabled: () => !this.tapes.length || this.loading,
     });
-    if (VIDEO_PUZZLES.has(puzzle)) group.button('Save as MP4', () => void this.saveVideo(), {
+    if (videoExporter) group.button('Save as MP4', () => void this.saveVideo(), {
       label: () => this.exporting ? `Saving video… ${Math.floor(this.exporting.seconds)}s` : 'Save as MP4',
       title: 'Make a video of the selected replay at the playback speed chosen below, with its sounds and its duty report as the first frame and at the end. Stop gives it up.',
       disabled: () => typeof VideoEncoder === 'undefined' || !this.tapes.length || this.loading || !!this.exporting || !!this.playback || !!this.recording
         || !this.canPlay(this.tapes[this.selected]) || !this.canStartPlayback(),
     });
-    if (VIDEO_PUZZLES.has(puzzle)) group.select('Video size limit', [
+    if (videoExporter) group.select('Video size limit', [
       { value: 8, label: '8 MB' }, { value: 20, label: '20 MB' }, { value: 25, label: '25 MB' }, { value: 50, label: '50 MB' }, { value: 0, label: 'No limit' },
     ], () => this.preferences.get<number>('videoMaxMb', 20), (mb) => this.preferences.set('videoMaxMb', mb));
-    if (VIDEO_PUZZLES.has(puzzle)) group.select('Video frame rate', [
+    if (videoExporter) group.select('Video frame rate', [
       { value: 30, label: '30 fps (sharper, quicker)' }, { value: 60, label: '60 fps (smoother)' },
     ], () => this.preferences.get<number>('videoFrameRate', 30), (fps) => this.preferences.set('videoFrameRate', fps));
     group.select('Playback speed', [
@@ -1181,13 +1182,13 @@ export class ReplayRecorder {
   /** Plays the selected replay on a virtual clock and saves what the canvas shows, with its sounds, as an MP4. */
   private async saveVideo(): Promise<void> {
     const entry = this.tapes[this.selected];
-    if (!entry || this.exporting || this.playback || this.loading || this.recording) return;
+    if (!entry || !this.videoExporter || this.exporting || this.playback || this.loading || this.recording) return;
     const job = { seconds: 0, cancelled: false };
     this.exporting = job; this.videoNote = '';
     const started = performance.now();
     try {
-      // The video encoder is only loaded the first time a video is made.
-      const { exportReplayVideo, REPORT_SECONDS } = await import('./video-export');
+      // Already loaded with the puzzle: a later deployment cannot remove an exporter we still need.
+      const { exportReplayVideo, REPORT_SECONDS } = this.videoExporter;
       const maxBytes = this.preferences.get<number>('videoMaxMb', 20) * 1_000_000 || undefined;
       const fps = this.preferences.get<number>('videoFrameRate', 30);
       // Sharing sites count a megabyte as a million bytes. Include the report at both ends.
