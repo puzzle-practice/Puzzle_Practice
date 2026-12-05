@@ -8,14 +8,16 @@ import { Random } from '../../core/random';
 import { keyFor, keyLabel, keyMatches } from '../../core/controls';
 import { copyText } from '../../core/clipboard';
 import type { PuzzleFactory } from '../../core/puzzle';
-import { NavigationGame, DEFAULT_SETTINGS, modeLabel, readSettings, type Scene } from '../navigation/game';
+import { NavigationGame, DEFAULT_SETTINGS, modeLabel, readSettings } from '../navigation/game';
+import { INCOMING_RADIUS } from '../navigation/drop-timing';
+import { animateAction as act, type Scene } from './animation';
 import { mobileControls } from '../navigation/mobile-controls';
 import { Store } from '../../core/storage';
 import { drawTarget, targetAppearance } from '../navigation/appearance';
 import { COLOUR_NAMES, OCTANT_NAMES, PAINT_KEYS, WILD } from '../navigation/create';
 import { EMPTY, type Run, type Target } from '../navigation/logic';
 import {
-  RINGS, INNER, MIDDLE, TOP, act as performAction, play, runStars, linkStars, verticalPlan, bestHorizontals, wildedBy, planHorizontal, innerRun, guessBuild, linedUp, SETTINGS, buildUpAtMost, dropEntries, spoilBuild, chainName, fixes, gameAt, generate, makeMistake, outcome, positionOf, scramble,
+  RINGS, INNER, MIDDLE, TOP, play, runStars, linkStars, verticalPlan, bestHorizontals, wildedBy, planHorizontal, innerRun, guessBuild, linedUp, SETTINGS, buildUpAtMost, dropEntries, spoilBuild, chainName, fixes, gameAt, generate, makeMistake, outcome, positionOf, scramble,
   type Action, type BadBuild, type BuildGuess, type VerticalPlan, type Example, type Link, type Mistake, type Outcome, type Position,
 } from './engine';
 import { LESSONS, TOPICS, VEGAS_AS_PLAYED, type Lesson } from './lessons';
@@ -194,13 +196,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   /** Modes where the player moves the rings. */
   const playing = () => isCascade() || mode === 'practise' || mode === 'scratch' || mode === 'donkey' || mode === 'donkeyring' || mode === 'donkeybase' || mode === 'donkeylayer' || isR3() || mode === 'build' || mode === 'finish' || (mode === 'aftertriple' && !!afterTriple && afterTriple.phase !== 'ready');
 
-  /** The entry sound belongs to a new drop, never to gravity within a chain. */
-  function act(g: NavigationGame, action: Action): Scene[] {
-    const list = performAction(g, action);
-    if (action.kind === 'drop' && list.length) sounds.play('star_drop');
-    return list;
-  }
-
   function playScenes(list: Scene[], captions: Map<Scene, string>, done: (() => void) | null = null): void {
     const targets = mode === 'donkey' ? targetsBeforeClears(list, shown.targets) : null;
     scenes = list.map((scene) => ({ scene, caption: captions.get(scene), targets: targets?.get(scene) }));
@@ -210,6 +205,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   function beginScene(): void {
     const current = scenes[0];
     if (!current) return;
+    if (current.scene.entryLanded) sounds.play('star_drop');
     if (current.caption) captionText = current.caption;
     const { clear } = current.scene;
     if (clear) {
@@ -1901,17 +1897,18 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       ctx.restore();
     }
     drawBoard(scene, progress, now, current ? sceneMarks?.get(current.scene) ?? [] : [...marks, ...buildSolutionMarks()]);
+    if (scene.incoming) star(scene.incoming.colour, scene.incoming.octant, INCOMING_RADIUS + (radius(0) - INCOMING_RADIUS) * progress);
     const solution = current ? null : buildSolutionGoal();
     if (solution) drawGoal(solution, scene.cells, 0.7);
     if (!current && mode === 'finish' && finishHintShown && finishDeal) drawGoal(finishHint(shown, finishDeal.plan), scene.cells, 0.7);
     if (!current && mode === 'practise' && game && goal && showGoal) drawGoal(goal, scene.cells);
     if (!current) {
       if (arrowRing) drawArrow(arrowRing.ring, arrowRing.clockwise);
-      if (playing() && game && !game.finished && !isTraining() && mode !== 'scratch' && mode !== 'donkey' && mode !== 'donkeyring' && mode !== 'donkeybase' && mode !== 'donkeylayer' && !isR3() && mode !== 'build' && mode !== 'finish' && mode !== 'aftertriple') star(game.entry.colour, game.entry.octant, 205);
-      if (mode === 'when' && bad && bad.moves[buildAt]?.kind === 'drop') star(bad.boards[buildAt].entry.colour, bad.boards[buildAt].entry.octant, 205);
+      if (playing() && game && !game.finished && !isTraining() && mode !== 'scratch' && mode !== 'donkey' && mode !== 'donkeyring' && mode !== 'donkeybase' && mode !== 'donkeylayer' && !isR3() && mode !== 'build' && mode !== 'finish' && mode !== 'aftertriple') star(game.entry.colour, game.entry.octant, INCOMING_RADIUS);
+      if (mode === 'when' && bad && bad.moves[buildAt]?.kind === 'drop') star(bad.boards[buildAt].entry.colour, bad.boards[buildAt].entry.octant, INCOMING_RADIUS);
     }
     // From scratch keeps the next star in view while a move plays out.
-    if (((isTraining() && !trainingStopped) || mode === 'scratch' || mode === 'donkey' || (mode === 'donkeyring' && !ringStopped) || (mode === 'donkeylayer' && !stageStopped) || (isR3() && !r3Stopped) || (mode === 'build' && !buildStopped) || (mode === 'finish' && !finishStopped) || mode === 'aftertriple') && game && !game.finished) star(game.entry.colour, game.entry.octant, 205);
+    if (!scene.incoming && ((isTraining() && !trainingStopped) || mode === 'scratch' || mode === 'donkey' || (mode === 'donkeyring' && !ringStopped) || (mode === 'donkeylayer' && !stageStopped) || (isR3() && !r3Stopped) || (mode === 'build' && !buildStopped) || (mode === 'finish' && !finishStopped) || mode === 'aftertriple') && game && !game.finished) star(game.entry.colour, game.entry.octant, INCOMING_RADIUS);
     drawCaption(captionText);
     if (clearNotice) {
       const elapsed = now - clearNotice.at;

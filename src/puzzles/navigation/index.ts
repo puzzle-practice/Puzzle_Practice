@@ -23,6 +23,7 @@ import type { InputEvent } from '../../core/input';
 import { NavigationGame, DEFAULT_SETTINGS, DISMISS_DELAYS, NO_TOTALS, addBoard, boardSeed, playableSettings, readSettings, runGoal, readNavigationSeed, settingsKey, isWerewolf, levelLoops, modeLabel, runsScore, type NavigationSettings, type RunTotals, type Scene } from './game';
 import { drawTarget, targetAppearance } from './appearance';
 import { mobileControls } from './mobile-controls';
+import { FAST_DROP_SPEED, INCOMING_RADIUS } from './drop-timing';
 import { LEVEL_TARGETS } from './logic';
 import { copyText, pasteText } from '../../core/clipboard';
 import { boardCode, boardIssues, CLEAR, COLOUR_NAMES, load as loadBoard, OCTANT_NAMES, PAINT_KEYS, paintStar, paintTarget, readBoardCode, setEntry, WILD } from './create';
@@ -83,7 +84,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   let focusClick = false;
   let startTime = 0, endTime = 0;
   let timerElapsedBeforeBoard = 0;
-  let incomingRadius = 220, lastTick = 0;
+  let incomingRadius = INCOMING_RADIUS, lastTick = 0;
   let fastDrop = false;
   /** Dismiss holds play until then: a new board in the run stays hidden, and a fresh Normal run waits to start. */
   let dealAt = 0, pendingStart: { at: number; timerElapsedMs: number } | null = null;
@@ -139,7 +140,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     running = true; finished = false; hold.clear();
     startTime = endTime = sceneStart = ticks();
     timerElapsedBeforeBoard = timerElapsedMs;
-    incomingRadius = 220; lastTick = ticks();
+    incomingRadius = INCOMING_RADIUS; lastTick = ticks();
     scenes = []; pendingCommands = []; fastDrop = false; message = '';
     warning.reset();
     replays.begin(boochEnds ? { ...liveSettings, boochEnds } : liveSettings, timerElapsedMs ? { boardSeed: seed, timerElapsedMs } : seed);
@@ -158,7 +159,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     // A quota run's count carries on; a timed WW board has its own quota.
     game = new NavigationGame(liveSettings, boardSeed(runSeed, board), runGoal(liveSettings) - (liveSettings.clears ? banked.constellations : 0), opening, scoreRuns());
     selectInnerRing(); focusClick = rules >= 2 && rules < 5;
-    scenes = []; fastDrop = false; incomingRadius = 220;
+    scenes = []; fastDrop = false; incomingRadius = INCOMING_RADIUS;
     message = note; messageAt = ticks(); messagePx = gameFont(3); messageFill = TEXT_WHITE;
     dealAt = liveSettings.dismissDelayMs ? ticks() + liveSettings.dismissDelayMs : 0;
     if (!dealAt) sounds.play('fanfare');
@@ -270,7 +271,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       game = new NavigationGame(liveSettings, boardSeed(runSeed, board), undefined, true, scoreRuns());
     } else return;
     selectInnerRing();
-    setup = boardCode(game); incomingRadius = 220;
+    setup = boardCode(game); incomingRadius = INCOMING_RADIUS;
   }
   function star(colour: number, octant: number, r: number, highlighted = false, target = false, alpha = 1): void {
     const [x, y] = position(octant, r);
@@ -360,9 +361,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       if (running && game && !scenes.length && !dealing()) {
         if (liveSettings.timerMs && !timeLeft()) end('Time up');
         // Slow drop: the star waits at the top until Drop is pressed.
-        else if ((incomingRadius -= delta*(fastDrop ? 0.5 : liveSettings.slowDrop ? 0 : 0.005)*(220-radius(0))/56) <= radius(0)) {
+        else if ((incomingRadius -= delta*(fastDrop ? FAST_DROP_SPEED : liveSettings.slowDrop ? 0 : 0.005)*(INCOMING_RADIUS-radius(0))/56) <= radius(0)) {
           sounds.play('star_drop'); fastDrop = false;
-          queue(game.drop()); incomingRadius = 220;
+          queue(game.drop()); incomingRadius = INCOMING_RADIUS;
         }
       }
     }

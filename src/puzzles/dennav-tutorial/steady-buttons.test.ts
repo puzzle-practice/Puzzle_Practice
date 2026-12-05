@@ -14,7 +14,7 @@ function helperBody(source: string, name: string): string | null {
   const start = source.search(new RegExp(`(function ${name}\\(|const ${name} = )`));
   if (start < 0) return null;
   const rest = source.slice(start);
-  const end = rest.search(/\n {2}\}|;\n/);
+  const end = rest.search(/\r?\n {2}\}|;\r?\n/);
   return rest.slice(0, end < 0 ? undefined : end);
 }
 
