@@ -69,9 +69,28 @@ sheets retain every original tile pixel.
   the first game only. Practice omits the continuous night ambience.
 - Moon snapshots are kept per animation step, and birth times are tracked during replay seeking.
 
+## Provisional Den ratings
+
+Den and Den (Exp) use report-inferred thresholds, not confirmed game constants.
+True score is Wolf Boxes + 2 × Lunar Lockers + 3 × Dire Chests. Rate is true score
+× 60 / actual cumulative foraging seconds, across boards and excluding paused time.
+The highest rating meeting both inclusive requirements is used:
+
+| Rating | Minimum points/minute | Minimum total points |
+| --- | ---: | ---: |
+| Frenetic | 8.75 | 9 |
+| Swift | 7 | 7 |
+| Brisk | 5.25 | 6 |
+| Steady | 3.5 | 4 |
+| Lethargic | 1.75 | 2 |
+| Asleep | Otherwise | |
+
+Missing or zero duration leaves the classification unknown (shown as Unrated).
+The provisional scale ends at Frenetic. Gauntlet, Chaos and Normal retain their existing ratings.
+
 ## Not reproduced
 
-Crate request timing, size ratios, round length, labor budget and duty rating on Werewolf Isle
+Crate request timing, size ratios, round length, labor budget and exact duty rating on Werewolf Isle
 are decided by the isle itself and can't be read from the installed game. The toggles use the
 simulator's existing Gauntlet session rules: they give the board's mechanics and presentation
 for practice, without claiming to match the isle's session rules.

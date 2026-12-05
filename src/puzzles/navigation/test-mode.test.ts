@@ -3,6 +3,7 @@ import fixture from './navigation-test-parity.json';
 import { NaviTestBoard, TestWildTargets, type Target, type Run } from './logic';
 import { DEFAULT_SETTINGS, NavigationGame, boardSeed, readSettings, settingsKey } from './game';
 import { boardCode, boardIssues, load, readBoardCode } from './create';
+import { rateDenNavigation } from '../../core/duty/den-ratings';
 
 const settings = { ...DEFAULT_SETTINGS, mode: 'ww-test' as const };
 const targets = (rows: (number | boolean)[][]): Target[] => rows.map(r => ({ octant: r[0] as number, ring: r[1] as number, colour: r[2] as number, wild: r[3] as boolean }));
@@ -10,6 +11,15 @@ const runs = (rows: number[][]): Run[] => rows.map(r => ({ direction: r[0] as 0 
 const counts = (ts: Target[], rings: number) => [rings - 1, rings - 2, rings - 3].map(r => ts.filter(t => t.ring === r).length);
 
 describe('Dennav', () => {
+  it('uses the raw 125-point single on a 3/2/1 board as one normalized rating unit', () => {
+    const game = new NavigationGame({ ...settings, startDense: true }, 5);
+    expect(counts(game.targets, game.board.rings)).toEqual([3, 2, 1]);
+    const single = game.board.clearConstellation(game.targets, 1).points;
+    expect(single).toBe(125);
+    expect(rateDenNavigation(single, 60)).toBe(9); // Steady: one normalized unit/minute.
+    expect(rateDenNavigation(single * 5, 120)).toBe(12); // Frenetic: 2.5 units/minute.
+  });
+
   it('matches 960 native sequences mixing charts, cascades, empty passes and new actions', () => {
     for (const c of fixture.chains) {
       const b = new NaviTestBoard(c.rings, 4, c.seed), helper = new TestWildTargets(c.enabled, c.rings);
