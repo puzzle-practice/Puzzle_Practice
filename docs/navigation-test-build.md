@@ -33,6 +33,27 @@ is blocked, the optional practice timer expires, or Stop is pressed. History sep
 difficulties, Dennav options and timers. Replay files include the seed and all settings,
 support playback and seeking, and never add another score when watched.
 
+## Provisional Dennav ratings
+
+Dennav uses a provisional model with 62.5-point steps, not confirmed game constants.
+One normalized unit is a single on a 3/2/1 board, worth 125 raw points; the simulator
+already stores raw points. Rate is raw points × 60 / actual cumulative navigating
+seconds, across boards and excluding paused time. Boundaries are inclusive:
+
+| Rating | Minimum raw points/minute |
+| --- | ---: |
+| Frenetic | 312.5 |
+| Swift | 250 |
+| Brisk | 187.5 |
+| Steady | 125 |
+| Lethargic | 62.5 |
+| Asleep | Below 62.5 |
+
+Minimum total-score requirements are unknown and left unset. Missing or zero duration
+leaves the classification unknown (shown as Unrated). The scale ends at Frenetic;
+Normal and Freeplay retain their practice reports. Legacy Old Dennav replays use the
+same provisional boundaries when generating a report; previously saved reports are preserved.
+
 ## Freeplay mode
 
 Boards → Freeplay (with any Mode) is a sandbox for showing a setup to someone else. Start it, then hold B, O, R, W or Y over a cell to paint a blue, orange, red, white or yellow star, X to clear one, or select one in the Board panel and click or drag. Stars settle inward as they would fall, without clearing. Paint → Targets paints the constellation instead, in the three innermost rings, and A makes a target wild. Next star and Drops at set the incoming star. Each star waits at the top until Drop, and rings turn as usual. Back to setup puts the board back as it was last painted. Freeplay has no timer or quota and keeps no history.

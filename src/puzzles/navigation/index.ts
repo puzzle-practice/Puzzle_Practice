@@ -10,6 +10,7 @@ import { historyGroup } from '../../core/history';
 import { dutyDesk } from '../../core/duty/desk';
 import { EndHold } from '../../core/end-hold';
 import { LEARNING } from '../../core/duty/ratings';
+import { rateDenNavigation } from '../../core/duty/den-ratings';
 import { TEXT } from '../../core/duty/report';
 
 /** A constellation charted in a chain of each length, from none. */
@@ -169,7 +170,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     if (reason === 'Time up') hold.start();
     if (reason === 'Booched!') sounds.play('booched');
     const run = totals();
-    const report = duty.end({ mode: modeLabel(liveSettings.mode), performance: LEARNING,
+    const performance = isWerewolf(liveSettings.mode) && !liveSettings.create ? rateDenNavigation(run.points, elapsed() / 1000) : LEARNING;
+    const report = duty.end({ mode: modeLabel(liveSettings.mode), performance: performance ?? LEARNING, unrated: performance === null,
       score: { label: 'Points', value: String(run.points) },
       // Werewolf Isle's report shows each constellation as a moon by its chain, one bracket place per
       // chain length: always up to a triple, then on to the longest chain charted. Past a 7-chain there's only the count.

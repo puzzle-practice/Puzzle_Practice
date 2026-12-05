@@ -15,7 +15,8 @@ import { TimerWarning } from '../../core/timer-warning';
 import { drawGameText, drawPauseLabel, floatAt, gameFontFor, gameTextBox, loadGameFont, FLOAT_MS } from '../../core/game-text';
 import { dutyDesk } from '../../core/duty/desk';
 import type { DutyReport } from '../../core/duty/report';
-import type { RatingScale } from '../../core/duty/ratings';
+import { LEARNING, type RatingScale } from '../../core/duty/ratings';
+import { rateDenForage } from '../../core/duty/den-ratings';
 import { historyGroup } from '../../core/history';
 import { ReplayRecorder, type PuzzleReplay, type ReplayAction, type ReplaySettingsCodec } from '../../core/replay';
 import { excludesUnlikelyReplays, showsReplayClicks, type GameRecord } from '../../core/storage';
@@ -111,7 +112,8 @@ const PAINT_KEYS = [
 /**
  * Duty report ratings. Normal foraging goes by points a move. Gauntlet and Chaos are rated like
  * cursed isle foraging (YPPedia, Cursed Isles): Asleep up to Frenetic by points (bone box 1, fetish
- * jar 2, cursed chest 3), then four extra words and 👀 at 40. Puzzles are Learning.
+ * jar 2, cursed chest 3), then four extra words and 👀 at 40. Den uses the provisional
+ * Werewolf Isle rate and total-score gates in den-ratings.ts. Puzzles are Learning.
  */
 const RATING_SCALES: RatingScale[] = [
   { id: 'normal', label: 'Normal, points a move', cutoffs: [0.25, 0.5, 0.8, 1.2, 1.6], step: 0.05 },
@@ -519,12 +521,13 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   /** The session's duty report: what it's rated on depends on the mode. */
   function endReport(): DutyReport {
     const gauntlet = settings.mode === 'ci' || settings.mode === 'chaos';
-    const performance = unrated() ? duty.rate(null, null) : settings.mode === 'normal' ? duty.rate('normal', shownScore())
+    const performance = den() ? rateDenForage(sessionCrates, Math.max(0, clock() - startTime) / 1000)
+      : unrated() ? duty.rate(null, null) : settings.mode === 'normal' ? duty.rate('normal', shownScore())
       : gauntlet ? duty.rate('gauntletPoints', score) : duty.rate(null, null);
     return duty.end({
       mode: legacyWerewolf() ? 'Werewolf' : MODES.find((m) => m.value === modeChoice())?.label,
-      performance,
-      unrated: unrated(),
+      performance: performance ?? LEARNING,
+      unrated: unrated() || performance === null,
       score: isPuzzle() ? { label: 'Moves', value: String(movesUsed) }
         : { label: normalMode() ? 'Points a move' : 'Score', value: scoreText(shownScore()) },
       cleared: [{ label: 'Crates Collected', inScore: true, items: [
