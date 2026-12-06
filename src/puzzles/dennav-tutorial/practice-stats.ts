@@ -12,8 +12,8 @@ const FAIL_PENALTY_MS = FAIL_PENALTY_S * 1000;
 export const SESSION_IDLE_MS = 30 * 60 * 1000;
 /** Finished sessions kept per mode. */
 export const SESSIONS_KEPT = 60;
-/** Individual boards kept for rolling stats, across session boundaries. */
-export const BOARDS_KEPT = 50;
+/** Successes kept for rolling stats, together with their failed attempts. */
+export const SUCCESSES_KEPT = 50;
 
 export interface Session {
   start: number;
@@ -47,7 +47,13 @@ export interface Stats {
   totalMs: number | null;
 }
 
-export interface Attempt { passed: boolean; ms: number }
+export interface Attempt {
+  passed: boolean;
+  /** Total duration; consecutive failures can be stored together. */
+  ms: number;
+  /** Number of failures in a compacted run; absent means one attempt. */
+  count?: number;
+}
 export interface ModeStats {
   current: Session | null;
   history: Session[];
@@ -83,10 +89,32 @@ export function statsOf(sessions: Session[]): Stats {
   };
 }
 
-/** The last `count` completed boards, including passes and fails in the current session. */
+/** All attempts since the success immediately before the last `count` successes. */
+function successWindow(attempts: Attempt[], count: number): Attempt[] {
+  let successes = 0;
+  for (let i = attempts.length - 1; i >= 0; i--) {
+    if (attempts[i].passed && ++successes > count) return attempts.slice(i + 1);
+  }
+  return attempts;
+}
+
+/** Keep failure totals without allowing long runs of failures to grow storage indefinitely. */
+function keepRecent(attempts: Attempt[]): Attempt[] {
+  const recent: Attempt[] = [];
+  for (const attempt of successWindow(attempts, SUCCESSES_KEPT)) {
+    const previous = recent.at(-1);
+    if (previous && !previous.passed && !attempt.passed) {
+      previous.ms += attempt.ms;
+      previous.count = (previous.count ?? 1) + (attempt.count ?? 1);
+    } else recent.push({ ...attempt });
+  }
+  return recent;
+}
+
+/** The last `count` successes, including failures leading up to them and since the latest success. */
 export function recentStats(stats: ModeStats, count: number): Stats {
-  return statsOf((stats.recent ?? []).slice(-count).map(({ passed, ms }) => ({
-    start: 0, last: 0, attempts: 1, fails: passed ? 0 : 1, passes: passed ? 1 : 0,
+  return statsOf(successWindow(stats.recent ?? [], count).map(({ passed, ms, count: failures = 1 }) => ({
+    start: 0, last: 0, attempts: passed ? 1 : failures, fails: passed ? 0 : failures, passes: passed ? 1 : 0,
     passMs: passed ? ms : 0, failMs: passed ? 0 : ms,
     fastestMs: passed ? ms : null, slowestMs: passed ? ms : null,
   })));
@@ -96,7 +124,7 @@ export function recentStats(stats: ModeStats, count: number): Stats {
 export function loadModeStats(saved: ModeStats | null | undefined): ModeStats {
   const history = Array.isArray(saved?.history) ? [...saved!.history] : [];
   if (saved?.current && saved.current.attempts > 0) history.push(saved.current);
-  const recent = Array.isArray(saved?.recent) ? saved.recent.slice(-BOARDS_KEPT) : [];
+  const recent = Array.isArray(saved?.recent) ? keepRecent(saved.recent) : [];
   return { current: null, history: history.slice(-SESSIONS_KEPT), recent };
 }
 
@@ -122,7 +150,7 @@ export function noteMove(stats: ModeStats, now: number): ModeStats {
 export function noteAttempt(stats: ModeStats, now: number, passed: boolean, ms = 0): ModeStats {
   const next = open(stats, now);
   const s = next.current!;
-  return { ...next, recent: [...(next.recent ?? []), { passed, ms }].slice(-BOARDS_KEPT), current: { ...s, last: now, attempts: s.attempts + 1, fails: s.fails + (passed ? 0 : 1), passes: s.passes + (passed ? 1 : 0), passMs: s.passMs + (passed ? ms : 0),
+  return { ...next, recent: keepRecent([...(next.recent ?? []), { passed, ms }]), current: { ...s, last: now, attempts: s.attempts + 1, fails: s.fails + (passed ? 0 : 1), passes: s.passes + (passed ? 1 : 0), passMs: s.passMs + (passed ? ms : 0),
     ...(typeof s.failMs === 'number' ? { failMs: s.failMs + (passed ? 0 : ms) } : {}),
     fastestMs: passed ? Math.min(ms, s.fastestMs ?? Infinity) : s.fastestMs ?? null,
     slowestMs: passed ? Math.max(ms, s.slowestMs ?? -Infinity) : s.slowestMs ?? null } };

@@ -1020,8 +1020,8 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     return [
       ['This session', statsOf(stats.current ? [stats.current] : [])],
       ['Last session', statsOf(last ? [last] : [])],
-      ['Last 10 boards', recentStats(stats, 10)],
-      ['Last 50 boards', recentStats(stats, 50)],
+      ['Last 10 successes', recentStats(stats, 10)],
+      ['Last 50 successes', recentStats(stats, 50)],
     ];
   }
   function renderStats(): void {
