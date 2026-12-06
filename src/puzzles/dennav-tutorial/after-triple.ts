@@ -1,13 +1,12 @@
 // After a triple: deals a board one ring turn away from a vertical triple and the move that sets it off,
-// so the lesson can play the break and let the player play on from the board it leaves behind.
+// so continuous practice can start on the board it leaves behind.
 //
 // The triple: a vertical through rings 1–3 clears a column (link 1), the ring 4 star above it drops into
 // ring 1 next to a pair of its colour and clears it (link 2, turning the targets beside it wild), and the
-// constellation charts (link 3). Before the break, ring 3 holds 6–8 stars and ring 4 holds between x and
-// 8, where x is the fewest ring 4 stars this board needs for the triple to go off.
+// constellation charts (link 3). Keep the upper rings lighter so the next combo has room to be built.
 import { EMPTY, type Target } from '../navigation/logic';
 import type { Random } from '../../core/random';
-import type { NavigationGame, Scene } from '../navigation/game';
+import type { NavigationGame } from '../navigation/game';
 import { EXTRA, INNER, MIDDLE, TOP, act, clonePosition, gameAt, outcome, positionOf, settled, shuffle, type Action, type Outcome, type Position } from './engine';
 
 const OCTANTS = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -107,7 +106,7 @@ function attempt(rng: Random): AfterTripleDeal | null {
   let b = rng.integer(0, 3); if (b >= a) b++;
   // The ring 1 pair the dropped star joins: both on one side of the column, or one either side.
   const pair = [[1, 2], [-1, -2], [-1, 1]][rng.integer(0, 2)].map((d) => (column + d + 8) % 8);
-  const ring3 = rng.integer(6, 8);
+  const ring3 = rng.integer(4, 6);
   const tall = new Set([column, ...shuffle(rng, OCTANTS.filter((o) => o !== column)).slice(0, ring3 - 1)]);
 
   // The board once the trigger turn has been made: every column filled from ring 1 out, ring 4 over every
@@ -152,11 +151,11 @@ function attempt(rng: Random): AfterTripleDeal | null {
   const position: Position = { cells: before, targets, entry: { colour: 0, octant: 0 } };
   if (!triple(position, action, seed, column)) return null;
 
-  // x, then a ring 4 count from x to 8, with ring 3 grown to hold it if need be.
+  // Keep only a few extra ring 4 stars beyond those the triple needs.
   const minimal = ring4Needed(position, action, seed, column);
   if (!minimal) return null;
   const { needed } = minimal;
-  const ring4 = rng.integer(needed, 8);
+  const ring4 = rng.integer(needed, Math.max(needed, 4));
   for (let tries = 0; tries < 30; tries++) {
     // Start from the stars the triple needs, then add the rest.
     const p = clonePosition(position);
@@ -169,7 +168,7 @@ function attempt(rng: Random): AfterTripleDeal | null {
     for (const o of free.slice(0, ring4 - ringCount(p.cells, EXTRA))) p.cells[at(EXTRA, o)] = UNSET;
     if (!fill(rng, p.cells)) continue;
     const r3 = ringCount(p.cells, TOP), r4 = ringCount(p.cells, EXTRA);
-    if (r4 !== ring4 || r3 < 6 || r3 > 8) continue;
+    if (r4 !== ring4 || r3 < 4 || r3 > 6) continue;
     const result = triple(p, action, seed, column);
     if (!result) continue;
     // Adding stars mustn't change how many the triple needs.
@@ -184,7 +183,7 @@ function attempt(rng: Random): AfterTripleDeal | null {
   return null;
 }
 
-/** A board a ring turn away from a vertical triple, with ring 3 at 6–8 stars and ring 4 at x–8. */
+/** A lighter board a ring turn away from a vertical triple. */
 export function dealAfterTriple(rng: Random): AfterTripleDeal {
   for (let tries = 0; tries < 5000; tries++) {
     const deal = attempt(rng);
@@ -193,28 +192,9 @@ export function dealAfterTriple(rng: Random): AfterTripleDeal {
   throw new Error('No vertical triple board found');
 }
 
-/**
- * A board in play: the board before the break, then the break, then free play on what it leaves, as normal
- * Den navigation (new constellations, charting, booching), until the player asks for a new board.
- */
-export class AfterTriplePlay {
-  readonly game: NavigationGame;
-  /** ready: the board before the break; play: the break and free play after it; booched: the board ended. */
-  phase: 'ready' | 'play' | 'booched' = 'ready';
-  constructor(readonly deal: AfterTripleDeal, private readonly perform: (g: NavigationGame, a: Action) => Scene[] = act) {
-    this.game = gameAt(deal.position, deal.seed);
-  }
-  /** Sets the triple off; play goes on from here. */
-  break(): Scene[] {
-    if (this.phase !== 'ready') return [];
-    this.phase = 'play';
-    return this.perform(this.game, this.deal.action);
-  }
-  /** A move in free play: what it sets off, or nothing if it isn't one (a ring with no stars, or after a booch). */
-  move(action: Action): Scene[] {
-    if (this.phase !== 'play') return [];
-    const scenes = this.perform(this.game, action);
-    if (this.game.booched) this.phase = 'booched';
-    return scenes;
-  }
+/** Start after the opening triple, retaining its wild charge, next constellation and star stream. */
+export function afterTripleGame(deal: AfterTripleDeal): NavigationGame {
+  const game = gameAt(deal.position, deal.seed);
+  act(game, deal.action);
+  return game;
 }

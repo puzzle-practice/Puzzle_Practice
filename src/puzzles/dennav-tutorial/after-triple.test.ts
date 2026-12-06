@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Random } from '../../core/random';
 import { EMPTY } from '../navigation/logic';
-import { keyMatches } from '../../core/controls';
-import { AfterTriplePlay, dealAfterTriple, ring4Needed, ringCount } from './after-triple';
+import { afterTripleGame, dealAfterTriple, ring4Needed, ringCount } from './after-triple';
 import { EXTRA, INNER, TOP, act, dealtConstellation, gameAt, outcome, positionOf, settled } from './engine';
 import { LESSONS } from './lessons';
 
@@ -27,96 +26,61 @@ describe('After a triple boards', () => {
     expect(o.after.cells[EXTRA * 8 + position.entry.octant]).toBe(EMPTY);
   });
 
-  it.each(deals.map((d, i) => [i, d] as const))('seed %i: ring 3 holds 6–8 and ring 4 from x to 8', (_i, deal) => {
+  it.each(deals.map((d, i) => [i, d] as const))('seed %i: the upper rings leave room for the next combo', (_i, deal) => {
     const { position, action, seed, column } = deal;
     const ring3 = ringCount(position.cells, TOP), ring4 = ringCount(position.cells, EXTRA);
     expect(ring3).toBe(deal.ring3);
     expect(ring4).toBe(deal.ring4);
-    expect(ring3).toBeGreaterThanOrEqual(6);
-    expect(ring3).toBeLessThanOrEqual(8);
+    expect(ring3).toBeGreaterThanOrEqual(4);
+    expect(ring3).toBeLessThanOrEqual(6);
     expect(deal.needed).toBeGreaterThanOrEqual(1);
     expect(ring4).toBeGreaterThanOrEqual(deal.needed);
-    expect(ring4).toBeLessThanOrEqual(8);
+    expect(ring4).toBeLessThanOrEqual(Math.max(deal.needed, 4));
     expect(ring4Needed(position, action, seed, column)?.needed).toBe(deal.needed);
   });
 
-  it('ring 4 counts spread over the whole range', () => {
-    const counts = new Set(deals.map((d) => d.ring4));
-    expect(counts.has(8)).toBe(true);
-    expect(Math.min(...counts)).toBeLessThanOrEqual(3);
+  it('starts with fewer than 13 stars on average after the opening triple', () => {
+    const counts = deals.map((d) => d.result.after.cells.filter((c) => c !== EMPTY).length);
+    expect(counts.reduce((a, b) => a + b, 0) / counts.length).toBeLessThan(13);
+    expect(new Set(counts).size).toBeGreaterThan(3);
     expect(new Set(deals.map((d) => d.ring3)).size).toBe(3);
+    expect(new Set(deals.map((d) => d.ring4)).size).toBeGreaterThan(1);
   });
 });
 
-describe('After a triple: play after the break', () => {
-  const deal = (seed: number) => dealAfterTriple(new Random(seed));
-
-  it('ignores moves before the break, and takes them once it has gone off', () => {
-    const play = new AfterTriplePlay(deal(7));
-    expect(play.move({ kind: 'rotate', ring: INNER, clockwise: true })).toEqual([]);
-    expect(play.phase).toBe('ready');
-    const o = outcome(play.break(), play.deal.position);
-    expect(o.charted).toBe(3);
-    expect(play.phase).toBe('play');
-    // The break plays once only.
-    expect(play.break()).toEqual([]);
-    // After it: ring turns and drops play out as normal.
-    const turn = play.move({ kind: 'rotate', ring: TOP, clockwise: false });
-    expect(turn.length).toBeGreaterThan(0);
-    expect(turn[0].rotation).toEqual({ ring: TOP, clockwise: false });
-    expect(play.move({ kind: 'drop' }).length).toBeGreaterThan(0);
-    expect(play.phase).toBe('play');
+describe('continuous triple practice boards', () => {
+  it('starts after the triple, with the exact next constellation and wild charge', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const deal = dealAfterTriple(new Random(seed));
+      const game = afterTripleGame(deal);
+      expect(positionOf(game)).toEqual(deal.result.after);
+      expect(game.unsettled).toBe(false);
+      expect(game.booched).toBe(false);
+      expect(game.targets.filter((t) => t.ring === INNER).every((t) => t.wild)).toBe(true);
+      // Replaying the setup restores both the board and the stream for Retry board.
+      const retry = afterTripleGame(deal);
+      expect(positionOf(retry)).toEqual(positionOf(game));
+      for (let i = 0; i < 20; i++) expect(retry.board.nextEntry()).toEqual(game.board.nextEntry());
+    }
   });
 
-  it('plays on through many moves, dealing new constellations', () => {
+  it('plays on through later clears and constellations on the same board', () => {
     let charted = 0;
-    for (let s = 0; s < 10; s++) {
-      const play = new AfterTriplePlay(deal(200 + s));
-      play.break();
-      const rng = new Random(s);
+    for (let seed = 0; seed < 10; seed++) {
+      const game = afterTripleGame(dealAfterTriple(new Random(200 + seed)));
+      const rng = new Random(seed);
       let made = 0;
-      for (let i = 0; i < 400 && play.phase === 'play'; i++) {
-        // Random turns, and a drop whenever the next star has room to come in.
-        const open = play.game.board.get(play.game.entry.octant, 0) === EMPTY;
-        const action = open && rng.integer(0, 1) ? { kind: 'drop' as const } : { kind: 'rotate' as const, ring: rng.integer(0, 3), clockwise: rng.integer(0, 1) === 1 };
-        const before = positionOf(play.game);
-        const scenes = play.move(action);
+      for (let i = 0; i < 400 && !game.booched; i++) {
+        const open = game.board.get(game.entry.octant, 0) === EMPTY;
+        const action = open && rng.integer(0, 1) ? { kind: 'drop' as const }
+          : { kind: 'rotate' as const, ring: rng.integer(0, 3), clockwise: rng.integer(0, 1) === 1 };
+        const scenes = act(game, action);
         if (scenes.length) made++;
-        charted += outcome(scenes, before).charted ? 1 : 0;
-        // A constellation is always up while the board plays on.
-        if (play.phase === 'play') expect(play.game.targets.length).toBeGreaterThan(0);
+        charted += outcome(scenes, positionOf(game)).charted ? 1 : 0;
+        if (!game.booched) expect(game.targets.length).toBeGreaterThan(0);
       }
       expect(made).toBeGreaterThan(50);
-      if (play.phase === 'booched') {
-        // A booched board stays as it is until a new board.
-        expect(play.game.booched).toBe(true);
-        expect(play.move({ kind: 'rotate', ring: INNER, clockwise: true })).toEqual([]);
-        expect(play.move({ kind: 'drop' })).toEqual([]);
-      }
     }
-    // Play goes on past the triple: later constellations chart too.
     expect(charted).toBeGreaterThan(0);
-  });
-
-  it('a booch ends play on the board', () => {
-    const play = new AfterTriplePlay(deal(11));
-    play.break();
-    // Drop until the column under the next star fills and it booches.
-    for (let i = 0; i < 200 && play.phase === 'play'; i++) play.move({ kind: 'drop' });
-    expect(play.phase).toBe('booched');
-    expect(play.move({ kind: 'drop' })).toEqual([]);
-  });
-
-  it('R and Ctrl deal a new board mid-play', () => {
-    expect(keyMatches('r', 'dennav-tutorial', 'newBoard', 'r', ['control'])).toBe(true);
-    expect(keyMatches('control', 'dennav-tutorial', 'newBoard', 'r', ['control'])).toBe(true);
-    const rng = new Random(5);
-    const first = new AfterTriplePlay(dealAfterTriple(rng));
-    first.break();
-    first.move({ kind: 'rotate', ring: TOP, clockwise: true });
-    const next = new AfterTriplePlay(dealAfterTriple(rng));
-    expect(next.phase).toBe('ready');
-    expect(next.game.board.cells).toEqual(next.deal.position.cells);
-    expect(next.game.board.cells).not.toEqual(first.game.board.cells);
   });
 });
