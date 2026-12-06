@@ -3,6 +3,7 @@
 import './style.css';
 import { runPuzzle, type RunningPuzzle } from './core/host';
 import { puzzles } from './core/registry';
+import { clearLoadRecovery, reloadUpdatedPage } from './core/load-recovery';
 import { setNoIndex, showVoyageRecords } from './voyage-records/page';
 import { showShipwideRecords } from './voyage-records/shipwide-page';
 import { showDnavPlanner } from './dnav-planner/page';
@@ -218,9 +219,12 @@ async function showPuzzle(id: string): Promise<void> {
       return;
     }
     running = started;
+    clearLoadRecovery();
     status.remove();
     canvas.focus();
   } catch (error) {
+    if (ticket !== navigation) return;
+    if (await reloadUpdatedPage(controller.signal)) return;
     if (ticket !== navigation) return;
     console.error(`Failed to load puzzle ${id}`, error);
     status.replaceChildren(

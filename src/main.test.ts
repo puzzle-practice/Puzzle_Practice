@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PuzzleFactory } from './core/puzzle';
 
-const mocks = vi.hoisted(() => ({ first: vi.fn(), second: vi.fn(), run: vi.fn(), stop: vi.fn() }));
+const mocks = vi.hoisted(() => ({ first: vi.fn(), second: vi.fn(), run: vi.fn(), stop: vi.fn(), recover: vi.fn(), recovered: vi.fn() }));
 vi.mock('./core/host', () => ({ runPuzzle: mocks.run }));
+vi.mock('./core/load-recovery', () => ({ reloadUpdatedPage: mocks.recover, clearLoadRecovery: mocks.recovered }));
 vi.mock('./core/registry', () => ({ puzzles: [
   { id: 'first', meta: { title: 'First' }, load: mocks.first },
   { id: 'second', meta: { title: 'Second' }, load: mocks.second },
@@ -44,6 +45,7 @@ beforeEach(() => {
   mocks.first.mockResolvedValue(factory);
   mocks.second.mockResolvedValue(factory);
   mocks.run.mockResolvedValue({ stop: mocks.stop });
+  mocks.recover.mockResolvedValue(false);
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -53,6 +55,16 @@ function navigate(id: string) {
 }
 
 describe('puzzle loading routes', () => {
+  it('recovers an old build after its puzzle module fails to download', async () => {
+    mocks.first.mockRejectedValueOnce(new Error('Failed to fetch dynamically imported module'));
+    mocks.recover.mockResolvedValueOnce(true);
+    await import('./main');
+    await vi.waitFor(() => expect(mocks.recover).toHaveBeenCalledOnce());
+    expect(mocks.run).not.toHaveBeenCalled();
+    expect(elements.some(node => node.textContent === 'Retry')).toBe(false);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it('offers a working retry after setup fails without reloading the page', async () => {
     mocks.run.mockRejectedValueOnce(new Error('font download failed'));
     await import('./main');
@@ -60,6 +72,7 @@ describe('puzzle loading routes', () => {
     elements.find(node => node.textContent === 'Retry')!.onclick!();
     await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(2));
     expect(mocks.first).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(mocks.recovered).toHaveBeenCalledOnce());
   });
 
   it('never starts an obsolete puzzle whose module finishes after navigation', async () => {

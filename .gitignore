@@ -1,6 +1,5 @@
 node_modules/
 dist/
-.pages-assets/
 *.log
 .DS_Store
 PRIVATE_REPO.md
