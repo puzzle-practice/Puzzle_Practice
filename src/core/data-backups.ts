@@ -1,5 +1,5 @@
-import { deletedMarks, exportAll, importAll, mergeBackupFiles, replayMark, scoreRecords } from './storage';
-import { deleteReplayFile, isReplayMetadata, listReplayFiles, OperationQueue, readReplayFile, replayChecksum, replayWrites, saveReplayFile, type ReplayMetadata } from './replay-storage';
+import { clearSavedData, deletedMarks, exportAll, importAll, matchesSavedData, mergeBackupFiles, replayMark, savedDataInventory, scoreRecords, storageKind, type SavedDataCategory } from './storage';
+import { clearReplayFiles, deleteReplayFile, isReplayMetadata, listReplayFiles, OperationQueue, readReplayFile, replayChecksum, replayId, replayStorageInventory, replayWrites, saveReplayFile, type ReplayMetadata } from './replay-storage';
 
 const BACKUP_FILE = 'puzzle-practice-backup.json';
 const CHANGE_EVENT = 'puzzle-practice-data-changed';
@@ -36,6 +36,7 @@ let busy = false;
 let message = 'Loading saved data…';
 let initialized = false;
 let saveTimer = 0;
+let clearing = false;
 const queue = new OperationQueue();
 const subscribers = new Set<() => void>();
 function notify(): void { for (const subscriber of subscribers) subscriber(); }
@@ -144,8 +145,10 @@ function exclusive<T>(operation: () => Promise<T>): Promise<T> {
 }
 function enqueueSave(): void {
   window.clearTimeout(saveTimer);
+  if (clearing) return;
   saveTimer = window.setTimeout(() => {
     void exclusive(async () => {
+      if (clearing) return;
       await replayWrites.idle();
       let failed = false;
       try { const root = await opfs(); if (root) await writeMergedBackup(root); } catch { failed = true; }
@@ -205,6 +208,118 @@ export function getDataBackupStatus(): DataBackupStatus {
 export function subscribeDataBackupStatus(callback: () => void): () => void {
   subscribers.add(callback);
   return () => subscribers.delete(callback);
+}
+
+export interface SavedDataSummary {
+  replays: number;
+  scores: number;
+  settings: number;
+  /** Stored copies count towards size, while logical replay/score counts are deduplicated. */
+  bytes: number;
+}
+
+/** Counts only browser data the reset deletes; never reads a connected PC folder. */
+export function getSavedDataSummary(category: SavedDataCategory = 'all'): Promise<SavedDataSummary> {
+  return exclusive(() => replayWrites.run(async () => {
+    const removesReplays = category === 'all' || category === 'replays';
+    const { snapshots, bytes: storageBytes } = savedDataInventory(category);
+    const replayStorage = removesReplays ? await replayStorageInventory() : { ids: [], bytes: 0 };
+    const replays = new Set(replayStorage.ids);
+    let bytes = storageBytes + replayStorage.bytes;
+    const root = await opfs();
+    if (root) {
+      let backup: DirectoryBackup | null = null;
+      try {
+        const file = await (await root.getFileHandle(BACKUP_FILE)).getFile();
+        backup = parseDirectoryBackup(await file.text());
+        bytes += category === 'all' ? file.size : Math.max(0, file.size - new Blob([JSON.stringify(withoutSavedData(backup, category))]).size);
+        snapshots.push(backup.data);
+      } catch (error) { if ((error as DOMException).name !== 'NotFoundError') throw error; }
+      const names = new Map(backup?.replays.map((entry) => [replayName(entry), entry.id]));
+      const measure = async (directory: FileSystemDirectoryHandle, path = ''): Promise<void> => {
+        const iterable = directory as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemHandle> };
+        for await (const entry of iterable.values()) {
+          if (entry.kind === 'directory') await measure(entry as FileSystemDirectoryHandle, path + entry.name + '/');
+          else {
+            bytes += (await (entry as FileSystemFileHandle).getFile()).size;
+            replays.add(names.get(path + entry.name) ?? `archive:${path}${entry.name}`);
+          }
+        }
+      };
+      try { if (removesReplays) await measure(await root.getDirectoryHandle('replays')); }
+      catch (error) { if ((error as DOMException).name !== 'NotFoundError') throw error; }
+    }
+    const scores = new Set<string>(), settings = new Set<string>();
+    for (const data of snapshots) {
+      if (category === 'all' || category === 'scores') {
+        for (const score of scoreRecords(data)) scores.add(JSON.stringify([score.puzzle, score.settingsKey, score.at, score.score]));
+      }
+      for (const [key, value] of Object.entries(data)) {
+        if (!matchesSavedData(key, category)) continue;
+        if (storageKind(key) === 'replays' && Array.isArray(value)) {
+          for (const tape of value) if (tape && typeof tape === 'object' && Number.isFinite(tape.at)) {
+            replays.add(replayId(tape.puzzle ?? key.slice('puzzle-practice:'.length, -':replays'.length), tape.at, tape.runId));
+          }
+        } else if (storageKind(key) === 'setting' && key !== 'puzzle-practice:deleted') settings.add(key);
+      }
+    }
+    return { replays: replays.size, scores: scores.size, settings: settings.size, bytes };
+  }));
+}
+
+function withoutSavedData(backup: DirectoryBackup, category: SavedDataCategory): DirectoryBackup {
+  return { ...backup,
+    data: Object.fromEntries(Object.entries(backup.data).filter(([key]) => !matchesSavedData(key, category))),
+    replays: category === 'all' || category === 'replays' ? [] : backup.replays };
+}
+
+/** Resets browser data without deleting downloaded backups or files in a connected PC folder. */
+export function clearAllSavedData(): Promise<void> { return clearSavedDataCategory('all'); }
+
+export async function clearSavedDataCategory(category: SavedDataCategory): Promise<void> {
+  if (clearing) throw new Error('Saved data is already being cleared.');
+  clearing = true;
+  window.clearTimeout(saveTimer);
+  try {
+    await exclusive(() => replayWrites.run(async () => {
+      // Forget the folder before clearing data, so startup cannot restore its old archive.
+      const db = await openHandleDb();
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction('handles', 'readwrite');
+          if (category === 'all' || category === 'settings') tx.objectStore('handles').clear();
+          else tx.objectStore('handles').delete('backup-directory');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      } finally { db.close(); }
+      handle = null;
+      syncingFolder = false;
+      folderBackupFound = false;
+      const root = await opfs();
+      if (root) {
+        if (category !== 'all') {
+          const backup = await readBackup(root);
+          if (backup) await writeFile(root, BACKUP_FILE, JSON.stringify(withoutSavedData(backup, category)));
+        }
+        const names = category === 'all' ? [BACKUP_FILE, 'replays'] : category === 'replays' ? ['replays'] : [];
+        for (const name of names) {
+          try { await root.removeEntry(name, { recursive: true }); }
+          catch (error) { if ((error as DOMException).name !== 'NotFoundError') throw error; }
+        }
+      }
+      if (category === 'all' || category === 'replays') await clearReplayFiles();
+      clearSavedData(category);
+      message = 'Selected saved data cleared.';
+    }));
+  } catch (error) {
+    message = 'Some saved data could not be cleared. Please try again.';
+    throw error;
+  } finally {
+    clearing = false;
+    notify();
+  }
 }
 /** Metadata only: all archived runs are listed without decompressing their payloads. */
 /** Deletes a replay from this browser; backups drop it on their next save (it's listed as deleted). */

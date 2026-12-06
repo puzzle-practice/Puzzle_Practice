@@ -98,6 +98,47 @@ export async function deleteReplayFile(id: string): Promise<void> {
   } finally { db.close(); }
 }
 
+/** Measures stored payloads without decompressing them, including orphaned files/index entries. */
+export async function replayStorageInventory(): Promise<{ ids: string[]; bytes: number }> {
+  const db = await openDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const ids = new Set<string>();
+      let bytes = 0;
+      const tx = db.transaction([FILES, INDEX], 'readonly');
+      for (const name of [FILES, INDEX]) {
+        const request = tx.objectStore(name).openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          ids.add(String(cursor.key));
+          bytes += new Blob([String(cursor.key)]).size;
+          bytes += cursor.value instanceof Blob ? cursor.value.size : new Blob([JSON.stringify(cursor.value)]).size;
+          cursor.continue();
+        };
+      }
+      tx.oncomplete = () => resolve({ ids: [...ids], bytes });
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally { db.close(); }
+}
+
+/** Clears payloads and metadata together, including entries a damaged index cannot list. */
+export async function clearReplayFiles(): Promise<void> {
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([FILES, INDEX], 'readwrite');
+      tx.objectStore(FILES).clear();
+      tx.objectStore(INDEX).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally { db.close(); }
+}
+
 /** Removes the oldest replay other than `keep`; false if there's none. */
 async function dropOldestReplay(keep: string): Promise<boolean> {
   const oldest = (await listReplayFiles()).filter((entry) => entry.id !== keep).at(-1);

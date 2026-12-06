@@ -183,6 +183,52 @@ function savedKeys(): string[] {
   return keys;
 }
 
+export type SavedDataCategory = 'all' | 'replays' | 'scores' | 'settings';
+
+export function matchesSavedData(key: string, category: SavedDataCategory): boolean {
+  if (!key.startsWith(PREFIX)) return false;
+  return category === 'all' || (category === 'scores' ? storageKind(key) === 'history'
+    : category === 'replays' ? storageKind(key) === 'replays' : storageKind(key) === 'setting' && key !== DELETED_KEY);
+}
+
+/** Snapshots only data this site's reset removes. Web Storage uses UTF-16 strings. */
+export function savedDataInventory(category: SavedDataCategory = 'all'): { snapshots: Record<string, unknown>[]; bytes: number } {
+  const data: Record<string, unknown> = {}, session: Record<string, unknown> = {};
+  let bytes = 0;
+  const read = (storage: Storage, key: string): unknown => {
+    const raw = storage.getItem(key) ?? '';
+    bytes += 2 * (key.length + raw.length);
+    try { return JSON.parse(raw); } catch { return raw; }
+  };
+  for (const key of savedKeys()) if (matchesSavedData(key, category)) data[key] = read(localStorage, key);
+  for (let i = 0; i < sessionStorage.length; i++) {
+    const key = sessionStorage.key(i);
+    if (!key || !(key === SESSION_KEY || key.startsWith(`${SESSION_KEY}:`) || key.startsWith(PREFIX))) continue;
+    const name = key.slice(`${SESSION_KEY}:${PREFIX}`.length);
+    const separator = name.indexOf(':');
+    if (key.startsWith(`${SESSION_KEY}:${PREFIX}`) && separator >= 0) {
+      const historyKey = `${PREFIX}${name.slice(0, separator)}:history:${name.slice(separator + 1)}`;
+      if (matchesSavedData(historyKey, category)) session[historyKey] = read(sessionStorage, key);
+    } else if (matchesSavedData(key, category)) session[key] = read(sessionStorage, key);
+    else if (category === 'all') read(sessionStorage, key);
+  }
+  return { snapshots: [data, session], bytes };
+}
+
+/** Clears this site's settings, profile, histories and legacy replays, including session caches. */
+export function clearSavedData(category: SavedDataCategory = 'all'): void {
+  for (const key of savedKeys()) if (matchesSavedData(key, category)) localStorage.removeItem(key);
+  const keys: string[] = [];
+  for (let i = 0; i < sessionStorage.length; i++) {
+    const key = sessionStorage.key(i);
+    if (key && ((category === 'all' && (key === SESSION_KEY || key.startsWith(`${SESSION_KEY}:`))) ||
+      (category === 'scores' && key.startsWith(`${SESSION_KEY}:`)) || matchesSavedData(key, category))) keys.push(key);
+  }
+  for (const key of keys) sessionStorage.removeItem(key);
+  if (category === 'all' || category === 'scores') { sessionGames.clear(); historyRevision++; }
+  if (category === 'all') pageSession = null;
+}
+
 function readArray(key: string): unknown[] {
   try {
     const value = JSON.parse(localStorage.getItem(key) ?? 'null');

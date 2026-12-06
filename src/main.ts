@@ -8,15 +8,20 @@ import { showShipwideRecords } from './voyage-records/shipwide-page';
 import { showDnavPlanner } from './dnav-planner/page';
 import {
   chooseBackupFolder,
+  clearSavedDataCategory,
   exportCompleteBackup,
   exportScoreHistory,
   getDataBackupStatus,
+  getSavedDataSummary,
   initializeDataBackups,
   loadFromBackupFolder,
   importCompleteBackup,
   saveToBackupFolder,
   subscribeDataBackupStatus,
+  type SavedDataSummary,
 } from './core/data-backups';
+import { confirmSavedDataDeletion } from './core/data-clear-dialog';
+import type { SavedDataCategory } from './core/storage';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 let running: RunningPuzzle | null = null;
@@ -109,6 +114,34 @@ function backupFooter(): HTMLElement {
   const chooseFolder = button('Choose PC folder', () => void chooseBackupFolder());
   const loadFolder = button('Load from folder', () => void loadFromBackupFolder());
   const saveFolder = button('Save to folder', () => void saveToBackupFolder());
+  const categories: { value: SavedDataCategory; label: string; action: string; kept: string }[] = [
+    { value: 'replays', label: 'Replays only', action: 'Delete replays', kept: 'Scores, settings and your pirate profile are kept.' },
+    { value: 'scores', label: 'Score history only', action: 'Delete score history', kept: 'Replays, settings and your pirate profile are kept.' },
+    { value: 'settings', label: 'Settings and profile only', action: 'Reset settings and profile', kept: 'Replays and score history are kept.' },
+    { value: 'all', label: 'Everything', action: 'Clear all saved data', kept: '' },
+  ];
+  const categorySelect = document.createElement('select');
+  categorySelect.className = 'panel-select';
+  categorySelect.setAttribute('aria-label', 'Saved data to delete');
+  for (const category of categories) categorySelect.append(el('option', { value: category.value }, category.label));
+  const clearData = button(categories[0].action, () => void (async () => {
+    const selected = categories.find((category) => category.value === categorySelect.value)!;
+    let summary: SavedDataSummary | null = null;
+    try {
+      summary = await getSavedDataSummary(selected.value);
+    } catch { /* Unreadable storage can still be cleared, with unavailable counts shown. */ }
+    if (!clearData.isConnected || !(await confirmSavedDataDeletion({ ...selected, category: selected.value, summary }))) return;
+    try {
+      await clearSavedDataCategory(selected.value);
+      window.location.reload();
+    } catch {
+      window.alert('Some saved data could not be cleared. Check browser storage access and try again.');
+    }
+  })());
+  categorySelect.addEventListener('change', () => {
+    clearData.textContent = categories.find((category) => category.value === categorySelect.value)!.action;
+  });
+  clearData.classList.add('clear-data-button');
   const folderButtons = document.createElement('div');
   folderButtons.className = 'panel-buttons';
   folderButtons.append(chooseFolder, loadFolder, saveFolder);
@@ -128,6 +161,8 @@ function backupFooter(): HTMLElement {
     saveFolder.hidden = !status.folderSelected;
     loadFolder.disabled = status.busy;
     saveFolder.disabled = status.busy;
+    for (const node of [save, restore, scores, clearData]) node.disabled = status.busy;
+    categorySelect.disabled = status.busy;
   };
   unsubscribeBackupStatus = subscribeDataBackupStatus(syncButtons);
   syncButtons();
@@ -137,6 +172,7 @@ function backupFooter(): HTMLElement {
     statusLine,
     folderButtons,
     fileButtons,
+    el('div', { className: 'panel-buttons clear-data' }, categorySelect, clearData),
   );
   return footer;
 }

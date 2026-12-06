@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
-import { listReplayFiles, readReplayFile, replayId, saveReplayFile, type ReplayMetadata } from './replay-storage';
+import { clearReplayFiles, listReplayFiles, readReplayFile, replayId, saveReplayFile, type ReplayMetadata } from './replay-storage';
 
 function file(at: number) {
   const blob = new Blob([new Uint8Array([0x1f, 0x8b, at])]);
@@ -17,6 +17,17 @@ describe('replay files when the browser is out of room', () => {
   afterEach(() => {
     IDBObjectStore.prototype.put = put;
     vi.unstubAllGlobals();
+  });
+
+  it('clears every replay payload and index entry and allows new saves afterwards', async () => {
+    await saveReplayFile(file(1));
+    await saveReplayFile(file(2));
+    await clearReplayFiles();
+    expect(await listReplayFiles()).toEqual([]);
+    expect(await readReplayFile(file(1).metadata)).toBeNull();
+    expect(await readReplayFile(file(2).metadata)).toBeNull();
+    await saveReplayFile(file(3));
+    expect((await listReplayFiles()).map((entry) => entry.at)).toEqual([3]);
   });
 
   it('removes the oldest replays to make room for a new one', async () => {
