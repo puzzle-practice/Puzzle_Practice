@@ -5,7 +5,6 @@ import { SoundBank } from '../../core/audio';
 import { SessionPause } from '../../core/pause';
 import { TimerWarning } from '../../core/timer-warning';
 import { ReplayRecorder, stateText, type ReplaySettingsCodec } from '../../core/replay';
-import { exportReplayVideo, REPORT_SECONDS } from '../../core/video-export';
 import { historyGroup } from '../../core/history';
 import { dutyDesk } from '../../core/duty/desk';
 import { EndHold } from '../../core/end-hold';
@@ -596,7 +595,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     if (savedSettings) { settings = savedSettings; savedSettings = null; }
     selectInnerRing(settingsRings());
   }, seed => readNavigationSeed(seed) !== null,
-  setReplayTime, () => frame([]), codec, () => !running || replays.isPlaying, { exportReplayVideo, REPORT_SECONDS });
+  setReplayTime, () => frame([]), codec, () => !running || replays.isPlaying);
   selectInnerRing(settingsRings());
   // Opening a replay file ends a game in progress, as its Stop button would.
   replays.setStopLive(() => { if (running) end('Stopped'); });

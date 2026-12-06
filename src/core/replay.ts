@@ -374,20 +374,20 @@ interface Playback {
 
 const formatSeconds = (seconds: number) => Math.floor(seconds / 60) + ':' + String(Math.round(seconds % 60)).padStart(2, '0');
 
-/** Supplied by puzzles that offer video export, loaded with the puzzle's own code. */
-export type ReplayVideoExporter = Pick<typeof import('./video-export'), 'exportReplayVideo' | 'REPORT_SECONDS'>;
+/** Discord's standard upload limit; leave headroom and check the finished file before saving.
+ * https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ */
+const DISCORD_VIDEO_BYTES = 20_000_000;
+type VideoMode = 'discord' | 'quality';
 
 /**
  * Fitting a video to a size limit (see saveVideo): the guess aims at 93% of it, and the video is made at the
  * guess and FIT_STEP either side of it in one go; the biggest that's at most 97% of the limit is kept. It's
  * made again (at most three times in all) only if every one came out over, or under half the limit. The
  * first video's guess comes from a 5-minute Navigation replay at 2x size, which came to 18 MB at quantizer
- * 29 at 30 fps and 19.3 MB at quantizer 30 at 60 fps; after that, the video last kept at that frame rate.
+ * 29 at 30 fps; after that, each puzzle learns from its own last Discord export.
  */
 const FIT_TARGET = 0.93, FIT_LEAST = 0.5, FIT_MOST = 0.97, FIT_PASSES = 3, FIT_STEP = 3;
-const FIT_GUESS: Record<number, { quantizer: number; bytesPerSecond: number }> = {
-  30: { quantizer: 29, bytesPerSecond: 59_000 }, 60: { quantizer: 30, bytesPerSecond: 63_200 },
-};
+const FIT_GUESS = { quantizer: 29, bytesPerSecond: 59_000 };
 const MIN_QUANTIZER = 18, MAX_QUANTIZER = 51;
 /** The quantizer expected to turn a video of `size` bytes into one of `target`: H.264 sizes halve about every 8 steps. */
 const fitQuantizer = (quantizer: number, size: number, target: number) =>
@@ -489,7 +489,6 @@ export class ReplayRecorder {
     private readonly stepFrame?: () => void,
     private readonly settingsCodec: ReplaySettingsCodec = DEFAULT_SETTINGS_CODEC,
     private readonly canStartPlayback: () => boolean = () => true,
-    private readonly videoExporter?: ReplayVideoExporter,
   ) {
     const group = panel.historySection('replays', { title: 'Recorded controls and the run setup are included in shareable files' });
     this.picker.className = 'panel-select';
@@ -500,7 +499,7 @@ export class ReplayRecorder {
       if (!this.playback) void this.playSelected(); else this.togglePause();
     }, { label: () => this.loading ? 'Loading…' : !this.playback ? 'Play' : this.playback.paused ? 'Resume' : 'Pause',
       disabled: () => this.loading || !!this.exporting || !this.tapes.length || !!this.recording || (!this.playback && (!this.canPlay(this.tapes[this.selected]) || !this.canStartPlayback())) })
-    .button('Stop', () => { if (this.exporting) this.exporting.cancelled = true; this.stopPlayback(); }, { disabled: () => !this.playback && !this.loading })
+    .button('Stop', () => { if (this.exporting) this.exporting.cancelled = true; this.stopPlayback(); }, { disabled: () => !this.playback && !this.loading && !this.exporting })
     // One button: Take over while watching; after a take-over, Resume replay goes back to watching.
     .button('Take over', () => { if (this.playback) this.takeOver(); else void this.resumeReplay(); }, {
       label: () => !this.playback && this.takeOverFrom ? 'Resume replay' : 'Take over',
@@ -519,18 +518,15 @@ export class ReplayRecorder {
     .button('Report', () => void this.showSelectedReport(), {
       title: 'Show the duty report this replay ended with; click again to hide it', disabled: () => !this.tapes.length || this.loading,
     });
-    if (videoExporter) group.button('Save as MP4', () => void this.saveVideo(), {
+    group.button('Save as MP4', () => void this.saveVideo(), {
       label: () => this.exporting ? `Saving video… ${Math.floor(this.exporting.seconds)}s` : 'Save as MP4',
       title: 'Make a video of the selected replay at the playback speed chosen below, with its sounds and its duty report as the first frame and at the end. Stop gives it up.',
       disabled: () => typeof VideoEncoder === 'undefined' || !this.tapes.length || this.loading || !!this.exporting || !!this.playback || !!this.recording
         || !this.canPlay(this.tapes[this.selected]) || !this.canStartPlayback(),
     });
-    if (videoExporter) group.select('Video size limit', [
-      { value: 8, label: '8 MB' }, { value: 20, label: '20 MB' }, { value: 25, label: '25 MB' }, { value: 50, label: '50 MB' }, { value: 0, label: 'No limit' },
-    ], () => this.preferences.get<number>('videoMaxMb', 20), (mb) => this.preferences.set('videoMaxMb', mb));
-    if (videoExporter) group.select('Video frame rate', [
-      { value: 30, label: '30 fps (sharper, quicker)' }, { value: 60, label: '60 fps (smoother)' },
-    ], () => this.preferences.get<number>('videoFrameRate', 30), (fps) => this.preferences.set('videoFrameRate', fps));
+    group.select('Video', [
+      { value: 'discord', label: 'Discord (under 20 MB)' }, { value: 'quality', label: 'Highest quality' },
+    ], () => this.videoMode(), (mode) => this.preferences.set('videoMode', mode));
     group.select('Playback speed', [
       { value: 0.25, label: '0.25×' }, { value: 0.5, label: '0.5×' }, { value: 1, label: '1×' },
       { value: 2, label: '2×' }, { value: 4, label: '4×' },
@@ -1179,18 +1175,23 @@ export class ReplayRecorder {
       a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch { this.replayStorageError = 'The replay file could not be exported.'; }
   }
+  private videoMode(): VideoMode {
+    // Keep an existing no-limit choice; other old size limits become Discord mode.
+    return this.preferences.get<VideoMode>('videoMode', this.preferences.get<number>('videoMaxMb', 20) === 0 ? 'quality' : 'discord') === 'quality' ? 'quality' : 'discord';
+  }
   /** Plays the selected replay on a virtual clock and saves what the canvas shows, with its sounds, as an MP4. */
   private async saveVideo(): Promise<void> {
     const entry = this.tapes[this.selected];
-    if (!entry || !this.videoExporter || this.exporting || this.playback || this.loading || this.recording) return;
+    if (!entry || this.exporting || this.playback || this.loading || this.recording) return;
     const job = { seconds: 0, cancelled: false };
     this.exporting = job; this.videoNote = '';
     const started = performance.now();
     try {
-      // Already loaded with the puzzle: a later deployment cannot remove an exporter we still need.
-      const { exportReplayVideo, REPORT_SECONDS } = this.videoExporter;
-      const maxBytes = this.preferences.get<number>('videoMaxMb', 20) * 1_000_000 || undefined;
-      const fps = this.preferences.get<number>('videoFrameRate', 30);
+      const { exportReplayVideo, REPORT_SECONDS } = await import('./video-export');
+      if (job.cancelled || this.disposed) { this.videoNote = 'Video cancelled'; return; }
+      const discord = this.videoMode() === 'discord';
+      const maxBytes = discord ? DISCORD_VIDEO_BYTES : undefined;
+      const fps = discord ? 30 : 60;
       // Sharing sites count a megabyte as a million bytes. Include the report at both ends.
       const expectedSeconds = entry.duration / 1000 / this.replaySpeed + END_HOLD_MS / 1000 + REPORT_SECONDS + 1 / fps;
       const make = (retry: { scale?: number; videoQuality?: number; quantizers?: number[] } = {}) => exportReplayVideo({
@@ -1206,7 +1207,7 @@ export class ReplayRecorder {
         },
         // The duty report the replay ends on, if it shows one, closes the video.
         endCard: () => this.panel.reportView ?? null,
-        fps, maxBytes, expectedSeconds,
+        fps, maxBytes, expectedSeconds, highestQuality: !discord,
         ...retry,
       });
       let video: Awaited<ReturnType<typeof make>>;
@@ -1218,7 +1219,7 @@ export class ReplayRecorder {
         // known until the video is made, so it's guessed from the last one, and the video is made again
         // with a better guess if it came out over the limit or well under it.
         const target = maxBytes * FIT_TARGET, most = maxBytes * FIT_MOST;
-        const learned = this.preferences.get<{ quantizer: number; bytesPerSecond: number } | null>('videoFit' + fps, null) ?? FIT_GUESS[fps] ?? FIT_GUESS[30]!;
+        const learned = this.preferences.get<{ quantizer: number; bytesPerSecond: number } | null>('videoFit:' + this.puzzle, null) ?? FIT_GUESS;
         let quantizer = fitQuantizer(learned.quantizer, learned.bytesPerSecond * expectedSeconds, target);
         // Making several at once costs some encoding time but plays the replay once, where a second
         // guess means playing it all again. Sizes go down as the quantizer goes up.
@@ -1245,12 +1246,14 @@ export class ReplayRecorder {
             video = await make({ videoQuality: Math.round(video.videoBitrate * Math.min(4, target / size)) });
           } else break;
         }
-        if (video.quantizer !== undefined && video.blob.size <= maxBytes)
-          this.preferences.set('videoFit' + fps, { quantizer: video.quantizer, bytesPerSecond: video.blob.size / video.seconds });
+        if (video.quantizer !== undefined && video.blob.size < maxBytes)
+          this.preferences.set('videoFit:' + this.puzzle, { quantizer: video.quantizer, bytesPerSecond: video.blob.size / video.seconds });
         // Still over: the game's own size, at a bitrate well under the limit.
-        if (video.blob.size > maxBytes)
+        if (video.blob.size >= maxBytes)
           video = await make({ scale: 1, videoQuality: Math.round(maxBytes * 8 * FIT_TARGET / video.seconds * 0.7) });
       }
+      if (job.cancelled || this.disposed) { this.videoNote = 'Video cancelled'; return; }
+      if (maxBytes && video.blob.size >= maxBytes) throw new Error('This replay could not be fitted below Discord’s 20 MB limit.');
       this.videoNote = '';
       const url = URL.createObjectURL(video.blob); const a = document.createElement('a');
       a.href = url; a.download = replayFileName(entry).replace(/\.[^.]*(\.gz)?$/, '') + '.mp4';

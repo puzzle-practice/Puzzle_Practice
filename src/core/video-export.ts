@@ -35,6 +35,8 @@ export interface VideoExportOptions {
   startCard?(): Promise<HTMLElement | null>;
   /** What's shown over the board once the replay has ended (its duty report), if anything: it ends the video. */
   endCard?(): HTMLElement | null;
+  /** Use the encoder’s highest named quality preset for uncapped video and audio. */
+  highestQuality?: boolean;
   /** Frames a second; 60 by default. */
   fps?: number;
   /** Largest file to make, in bytes: the video's bitrate is set so it fits. No limit if left out. */
@@ -91,12 +93,13 @@ export async function exportReplayVideo(options: VideoExportOptions): Promise<Re
   const fps = options.fps ?? 60;
   // A size limit is shared out over the expected length, with some room spare: encoders only aim at a bitrate.
   const capped = !!options.maxBytes && !!options.expectedSeconds;
+  const quality = options.highestQuality ? new Quality('very-high') : QUALITY_HIGH;
   const cappedAudio = (options.maxBytes ?? 0) < SMALL_CAP_BYTES ? SMALL_CAPPED_AUDIO_BITRATE : CAPPED_AUDIO_BITRATE;
-  const audioBitrate: number | Quality = capped ? cappedAudio : QUALITY_HIGH;
+  const audioBitrate: number | Quality = capped ? cappedAudio : quality;
   const videoBitrate: number | Quality = capped
     ? Math.round(Math.max(MIN_VIDEO_BITRATE, Math.min(MAX_VIDEO_BITRATE,
       options.maxBytes! * 8 * SIZE_MARGIN / options.expectedSeconds! - cappedAudio)))
-    : QUALITY_HIGH;
+    : quality;
   const fallbackBitrate = typeof videoBitrate === 'number' ? videoBitrate : undefined;
   const quantizers: (number | undefined)[] = options.videoQuality !== undefined ? [undefined]
     : options.quantizers?.length ? options.quantizers : [options.quantizer];
