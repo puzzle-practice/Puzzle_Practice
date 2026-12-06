@@ -2043,7 +2043,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   const lessonGroup = panel.group('Tutorial');
   lessonGroup.select('Topic', TOPICS.map((l, value) => ({ value, label: `${value + 1}. ${l.title}` })), () => lessonIndex, setLesson);
   lessonGroup.select('Lesson', () => modesFor(lesson().id), () => mode, setMode);
-  lessonGroup.note(() => mode === 'build' || mode === 'finish' || (mode === 'plan' && (planCheck || revealedPlan || planNotice)) ? '' : status);
 
   const rowBreak = () => document.createElement('div');
   panel.settings.group('Practice').select('Starting board', [{ value: '321', label: '3-2-1' }, { value: '121', label: '1-2-1' }] as { value: StartingBoard; label: string }[], () => startingBoard, (value) => {
