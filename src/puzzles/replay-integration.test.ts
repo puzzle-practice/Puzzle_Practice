@@ -326,7 +326,8 @@ describe('Rumble aim trainer sessions', () => {
     harness.buttons.get('Play::Start')!();
     instance.frame([]);
     const aim = () => updates.mock.contexts.at(-1)! as AimTrainer;
-    const advance = (ms: number) => { now += ms; instance.frame([]); };
+    const advanceTo = (at: number) => { now = at; instance.frame([]); };
+    const advance = (ms: number) => advanceTo(now + ms);
     const fire = (hit: boolean) => {
       const t = aim(), f = t.fighter, fist = t.current.fist;
       const [lo, hi] = f.board.ranges[fist];
@@ -339,7 +340,7 @@ describe('Rumble aim trainer sessions', () => {
         { type: 'keyup', key: arrow }, { type: 'keyup', key: 'shift' },
         { type: 'keydown', key }, { type: 'keyup', key }]);
     };
-    return { ...harness, instance, store, aim, advance, fire };
+    return { ...harness, instance, store, aim, advance, advanceTo, fire };
   }
 
   it('pauses the countdown and flight, saves connections, and replays the same targets and results', async () => {
@@ -387,13 +388,15 @@ describe('Rumble aim trainer sessions', () => {
     for (let i = 0; i < 2; i++) { h.fire(false); h.advance(3000); }
     h.fire(false);
     const end = h.aim().fighter.flight!.end;
-    h.advance(end - (h.aim().startedAt + 6000));
+    // Set the clock directly: subtracting and adding fractional flight times can
+    // leave it just before impact because of floating-point rounding.
+    h.advanceTo(end);
     expect(h.aim().result).toBe('Out of lives');
     expect(h.aim().landing).toMatchObject({ hit: false });
     expect(h.results()[0]).toBeNull();
-    h.advance(AIM_LANDING_MS - 1);
+    h.advanceTo(end + AIM_LANDING_MS - 1);
     expect(h.results()[0]).toBeNull();
-    h.advance(1);
+    h.advanceTo(end + AIM_LANDING_MS);
     expect(h.results()[0]).toMatchObject({ title: 'Aim trainer · Mixed · Out of lives' });
     expect(h.store.history(AIM_HISTORY)[0]).toMatchObject({ score: 0, shots: 3, lives: 0 });
     h.buttons.get('Play::Start')!(); h.instance.frame([]);

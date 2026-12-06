@@ -73,10 +73,14 @@ describe('records feed', () => {
   });
 
   it("lists the Woodhallow duty report records by crew size, with each forager's share", () => {
+    const feed = recordsFeed({ known: [], other: [
+      { voyage: 'woodhallow', ocean: 'emerald', category: 'Most dire chests in one DR', crewSize: 7, value: '28', pirates: ['A', 'B'], pirateScores: [16, 12] },
+      { voyage: 'woodhallow', ocean: 'emerald', category: 'Best forage score in one DR', crewSize: 7, value: '100', pirates: ['A', 'B'], pirateScores: [60, 40] },
+    ] });
     const record = feed.otherRecords.find((entry) => entry.id === 'woodhallow/emerald/most-dire-chests-in-one-dr/7');
-    expect(record).toMatchObject({ category: 'Most dire chests in one DR', crewSize: 7 });
-    expect(record!.pirateScores!.reduce((sum, share) => sum + share, 0)).toBe(Number(record!.value));
-    expect(feed.otherRecords.some((entry) => entry.id === 'woodhallow/emerald/best-forage-score-in-one-dr/7')).toBe(true);
+    expect(record).toMatchObject({ category: 'Most dire chests in one DR', crewSize: 7, value: '28', pirates: ['A', 'B'], pirateScores: [16, 12] });
+    expect(feed.otherRecords.find((entry) => entry.id === 'woodhallow/emerald/best-forage-score-in-one-dr/7'))
+      .toMatchObject({ value: '100', pirates: ['A', 'B'], pirateScores: [60, 40] });
   });
 
   it('keeps screenshot paths relative to the site root, where the feed sits', () => {
