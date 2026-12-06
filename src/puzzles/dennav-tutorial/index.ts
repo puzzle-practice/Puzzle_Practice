@@ -34,7 +34,7 @@ import { dealBase, judgeBasePosition, judgeLayer2, layer2Warnings, scrambleBase,
 import { act as playMove, settled } from './engine';
 import { dealFilled, hasRing3Target, judgeCombo, judgeFill, judgeStack, verticalColumns } from './ring3-drills';
 import { cascadeSetupGame, checkCascadeSetup, dealCascadeSetup, hasInnerWilds, type CascadeDeal } from './cascade-single';
-import { FAIL_PENALTY_S, endSession, loadModeStats, noteAttempt, noteMove, percent, seconds, statsOf, type ModeStats, type Session, type Stats } from './practice-stats';
+import { FAIL_PENALTY_S, endSession, loadModeStats, noteAttempt, noteMove, percent, recentStats, seconds, statsOf, type ModeStats, type Session, type Stats } from './practice-stats';
 
 const soundUrls = {
   ...import.meta.glob<string>('../navigation/sounds/*.mp3', { eager: true, query: '?url', import: 'default' }),
@@ -1015,14 +1015,21 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   /** Practice drills always show their time to pass, even with the full stats off. */
   const practiceDrill = (m: Mode) => m === 'practise' || m === 'donkey' || m === 'cascade-practice' || m === 'aftertriple';
   const headlines: { mode: Mode; element: HTMLElement }[] = [];
+  function statsRanges(stats: ModeStats): [string, Stats][] {
+    const last = stats.history.at(-1);
+    return [
+      ['This session', statsOf(stats.current ? [stats.current] : [])],
+      ['Last session', statsOf(last ? [last] : [])],
+      ['Last 10 successes', recentStats(stats, 10)],
+      ['Last 50 successes', recentStats(stats, 50)],
+    ];
+  }
   function renderStats(): void {
     for (const view of headlines) {
       const key = statsKeyFor(view.mode);
       if (showStats || view.mode !== mode || !key) { view.element.replaceChildren(); continue; }
       const stats = statsFor(key);
-      const current = stats.current && stats.current.attempts > 0 ? stats.current : null;
-      const now = statsOf(current ? [current] : []), recent = statsOf(stats.history.slice(-10));
-      view.element.textContent = `Time to pass: ${seconds(now.totalMs)} this session · ${seconds(recent.totalMs)} last 10`;
+      view.element.textContent = `Time to pass: ${statsRanges(stats).map(([label, s]) => `${seconds(s.totalMs)} ${label.toLowerCase()}`).join(' · ')}`;
     }
     for (const view of statsViews) {
       const key = statsKeyFor(view.mode);
@@ -1036,17 +1043,18 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       for (const [i, [text, title]] of heads.entries()) {
         const cell = document.createElement('span');
         cell.textContent = text; cell.title = title; cell.style.opacity = '0.7';
+        cell.style.whiteSpace = 'normal';
         if (i) cell.style.textAlign = 'right';
         table.append(cell);
       }
-      table.append(...statsRow('This session', statsOf(current ? [current] : [])), ...statsRow('Last 10', statsOf(recent)));
+      table.append(...statsRanges(stats).flatMap(([label, s]) => statsRow(label, s)));
       // One point per session: the last 10 finished, then this one.
       const sessions: Session[] = current ? [...recent, current] : recent;
       const per = sessions.map((s) => statsOf([s]));
       const charts = sessions.length ? [
-        statsChart('Fail rate', per.map((s) => s.failRate), percent, !!current),
-        statsChart('Avg completion', per.map((s) => s.completionMs), seconds, !!current),
-        statsChart('Time to pass', per.map((s) => s.totalMs), seconds, !!current),
+        statsChart('Fail rate by session', per.map((s) => s.failRate), percent, !!current),
+        statsChart('Avg completion by session', per.map((s) => s.completionMs), seconds, !!current),
+        statsChart('Time to pass by session', per.map((s) => s.totalMs), seconds, !!current),
       ] : [];
       view.element.replaceChildren(table, ...charts);
     }
@@ -2043,7 +2051,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   const lessonGroup = panel.group('Tutorial');
   lessonGroup.select('Topic', TOPICS.map((l, value) => ({ value, label: `${value + 1}. ${l.title}` })), () => lessonIndex, setLesson);
   lessonGroup.select('Lesson', () => modesFor(lesson().id), () => mode, setMode);
-  lessonGroup.note(() => mode === 'build' || mode === 'finish' || (mode === 'plan' && (planCheck || revealedPlan || planNotice)) ? '' : status);
 
   const rowBreak = () => document.createElement('div');
   panel.settings.group('Practice').select('Starting board', [{ value: '321', label: '3-2-1' }, { value: '121', label: '1-2-1' }] as { value: StartingBoard; label: string }[], () => startingBoard, (value) => {
