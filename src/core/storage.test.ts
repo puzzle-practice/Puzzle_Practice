@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { exportAll, importAll, makeRoom, mergeBackupFiles, scoreRecords, storageKind, Store } from './storage';
+import { browserSession, clearSavedData, exportAll, importAll, makeRoom, mergeBackupFiles, scoreRecords, storageKind, Store } from './storage';
 import { replayId } from './replay-storage';
 
 function fakeStorage() {
@@ -17,6 +17,31 @@ function fakeStorage() {
 describe('full data backups', () => {
   beforeEach(() => vi.stubGlobal('localStorage', fakeStorage()));
   afterEach(() => vi.unstubAllGlobals());
+
+  it('clears all app data and cached session scores while preserving other sites on the same origin', () => {
+    vi.stubGlobal('sessionStorage', fakeStorage());
+    localStorage.setItem('other-app', 'keep');
+    sessionStorage.setItem('other-app', 'keep');
+    const store = new Store('reset-test');
+    store.set('settings', { mode: 'chaos' });
+    store.set('replays', [{ at: 1 }]);
+    new Store('profile').set('name', 'Pirate');
+    store.addHistory('normal', { score: 7 });
+    const oldSession = browserSession();
+    expect(store.history('normal')).toHaveLength(1);
+    expect(store.sessionHistory('normal')).toHaveLength(1);
+
+    clearSavedData();
+
+    expect(JSON.parse(exportAll()).data).toEqual({});
+    expect(store.history('normal')).toEqual([]);
+    expect(store.sessionHistory('normal')).toEqual([]);
+    expect(store.get('settings', null)).toBeNull();
+    expect(sessionStorage.getItem('puzzle-practice-session')).toBeNull();
+    expect(browserSession()).not.toBe(oldSession);
+    expect(localStorage.getItem('other-app')).toBe('keep');
+    expect(sessionStorage.getItem('other-app')).toBe('keep');
+  });
 
   it('exports all puzzle data and merges score histories and replays without duplicates', () => {
     const store = new Store('forage');
