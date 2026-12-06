@@ -11,6 +11,10 @@ export function loadFont(family: string, url: string): Promise<void> {
     const face = new FontFace(family, `url(${url})`);
     promise = face.load().then((f) => {
       document.fonts.add(f);
+    }).catch((error) => {
+      // A failed download must not poison every later puzzle load in this tab.
+      loaded.delete(family);
+      throw error;
     });
     loaded.set(family, promise);
   }

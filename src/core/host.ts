@@ -20,24 +20,35 @@ export async function runPuzzle(
   id: string,
   meta: PuzzleMeta,
   factory: PuzzleFactory,
+  signal?: AbortSignal,
 ): Promise<RunningPuzzle> {
+  await loadUiFont();
+  signal?.throwIfAborted();
   const screen = new Screen(canvas, meta.width ?? 800, meta.height ?? 600);
   const simulation = new Simulation();
   const time = new GameTime(realNow, () => simulation.time, document.hidden, () => !isVirtualTime());
   const input = new Input(screen, time.elapsed);
   const store = new Store(id);
-  const panel = new Panel(panelRoot, canvas);
-  panel.onUsed = () => canvas.focus();
-  await loadUiFont();
   const clock = new FrameClock(() => simulation.time);
   const { ticks, setReplayTime } = clock;
 
   let instance: PuzzleInstance;
+  let panel: Panel;
+  const abort = () => input.dispose();
+  signal?.addEventListener('abort', abort, { once: true });
   try {
+    panel = new Panel(panelRoot, canvas);
+    panel.onUsed = () => canvas.focus();
     instance = await factory({ screen, input, panel, store, ticks, setReplayTime });
+    if (signal?.aborted) {
+      instance.dispose?.();
+      signal.throwIfAborted();
+    }
   } catch (error) {
     input.dispose();
     throw error;
+  } finally {
+    signal?.removeEventListener('abort', abort);
   }
   time.reset();
   input.drain();

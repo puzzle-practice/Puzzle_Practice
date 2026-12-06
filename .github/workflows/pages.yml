@@ -25,6 +25,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # Old tabs still need the hashed chunks and media from the build they opened.
+      - uses: actions/cache@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: .pages-assets
+          key: pages-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pages-assets-
+      - run: node scripts/preserve-page-assets.mjs
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:
