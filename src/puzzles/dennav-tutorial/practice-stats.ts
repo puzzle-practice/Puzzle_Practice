@@ -12,6 +12,8 @@ const FAIL_PENALTY_MS = FAIL_PENALTY_S * 1000;
 export const SESSION_IDLE_MS = 30 * 60 * 1000;
 /** Finished sessions kept per mode. */
 export const SESSIONS_KEPT = 60;
+/** Individual boards kept for rolling stats, across session boundaries. */
+export const BOARDS_KEPT = 50;
 
 export interface Session {
   start: number;
@@ -45,7 +47,13 @@ export interface Stats {
   totalMs: number | null;
 }
 
-export interface ModeStats { current: Session | null; history: Session[] }
+export interface Attempt { passed: boolean; ms: number }
+export interface ModeStats {
+  current: Session | null;
+  history: Session[];
+  /** Absent in older saves, which only recorded session totals. */
+  recent?: Attempt[];
+}
 
 export const newSession = (now: number): Session => ({ start: now, last: now, attempts: 0, fails: 0, passes: 0, passMs: 0, failMs: 0, fastestMs: null, slowestMs: null });
 
@@ -75,17 +83,27 @@ export function statsOf(sessions: Session[]): Stats {
   };
 }
 
+/** The last `count` completed boards, including passes and fails in the current session. */
+export function recentStats(stats: ModeStats, count: number): Stats {
+  return statsOf((stats.recent ?? []).slice(-count).map(({ passed, ms }) => ({
+    start: 0, last: 0, attempts: 1, fails: passed ? 0 : 1, passes: passed ? 1 : 0,
+    passMs: passed ? ms : 0, failMs: passed ? 0 : ms,
+    fastestMs: passed ? ms : null, slowestMs: passed ? ms : null,
+  })));
+}
+
 /** A mode's stats as loaded: a session left open by a reload or a closed page is finished now. */
 export function loadModeStats(saved: ModeStats | null | undefined): ModeStats {
   const history = Array.isArray(saved?.history) ? [...saved!.history] : [];
   if (saved?.current && saved.current.attempts > 0) history.push(saved.current);
-  return { current: null, history: history.slice(-SESSIONS_KEPT) };
+  const recent = Array.isArray(saved?.recent) ? saved.recent.slice(-BOARDS_KEPT) : [];
+  return { current: null, history: history.slice(-SESSIONS_KEPT), recent };
 }
 
 /** Ends the open session, keeping it if anything was attempted. */
 export function endSession(stats: ModeStats): ModeStats {
   const history = stats.current && stats.current.attempts > 0 ? [...stats.history, stats.current] : stats.history;
-  return { current: null, history: history.slice(-SESSIONS_KEPT) };
+  return { ...stats, current: null, history: history.slice(-SESSIONS_KEPT) };
 }
 
 /** The open session, starting a new one if there is none or the last was idle for 30 minutes. */
@@ -104,7 +122,7 @@ export function noteMove(stats: ModeStats, now: number): ModeStats {
 export function noteAttempt(stats: ModeStats, now: number, passed: boolean, ms = 0): ModeStats {
   const next = open(stats, now);
   const s = next.current!;
-  return { ...next, current: { ...s, last: now, attempts: s.attempts + 1, fails: s.fails + (passed ? 0 : 1), passes: s.passes + (passed ? 1 : 0), passMs: s.passMs + (passed ? ms : 0),
+  return { ...next, recent: [...(next.recent ?? []), { passed, ms }].slice(-BOARDS_KEPT), current: { ...s, last: now, attempts: s.attempts + 1, fails: s.fails + (passed ? 0 : 1), passes: s.passes + (passed ? 1 : 0), passMs: s.passMs + (passed ? ms : 0),
     ...(typeof s.failMs === 'number' ? { failMs: s.failMs + (passed ? 0 : ms) } : {}),
     fastestMs: passed ? Math.min(ms, s.fastestMs ?? Infinity) : s.fastestMs ?? null,
     slowestMs: passed ? Math.max(ms, s.slowestMs ?? -Infinity) : s.slowestMs ?? null } };

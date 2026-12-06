@@ -3,7 +3,7 @@ import { EMPTY } from '../navigation/logic';
 import { judgeDonkeyRing, starsDown } from './donkey-ring';
 import { INNER, MIDDLE, act, gameAt, positionOf, readPosition } from './engine';
 import { LESSONS } from './lessons';
-import { FAIL_PENALTY_S, SESSION_IDLE_MS, endSession, loadModeStats, noteAttempt, noteMove, statsOf, type ModeStats } from './practice-stats';
+import { FAIL_PENALTY_S, SESSION_IDLE_MS, endSession, loadModeStats, noteAttempt, noteMove, recentStats, statsOf, type ModeStats } from './practice-stats';
 
 /**
  * A board with ring 2 (cells 16–23) and ring 1 (cells 24–31) as given, octant 0 first, '.' empty;
@@ -93,6 +93,53 @@ describe('donkey Build Ring 1 judge', () => {
 
 describe('practice stats', () => {
   const empty: ModeStats = { current: null, history: [] };
+
+  it('uses the last 10 and 50 boards across sessions, including current-session failures', () => {
+    let s = empty;
+    for (let i = 1; i <= 60; i++) {
+      s = noteAttempt(s, i, i % 3 !== 0, i * 1000);
+      if (i === 55) s = endSession(s);
+    }
+    expect(s.history.at(-1)!.attempts).toBe(55);
+    expect(s.current!.attempts).toBe(5);
+    expect(recentStats(s, 10)).toMatchObject({
+      attempts: 10, fails: 4, failRate: 0.4, completionMs: 55500, failAvgMs: 55500,
+      fastestMs: 52000, slowestMs: 59000, totalMs: 95500,
+    });
+    expect(recentStats(s, 50)).toMatchObject({ attempts: 50, fails: 17, fastestMs: 11000, slowestMs: 59000 });
+    expect(s.recent).toHaveLength(50);
+    expect(s.recent![0].ms).toBe(11000);
+  });
+
+  it('preserves board history through session ends, idle time, reloads and moves without double counting', () => {
+    let s = noteAttempt(empty, 0, true, 12000);
+    s = noteMove(s, SESSION_IDLE_MS + 1);
+    s = noteAttempt(s, SESSION_IDLE_MS + 2, false, 4000);
+    s = loadModeStats(JSON.parse(JSON.stringify(endSession(s))));
+    s = noteMove(s, 2 * SESSION_IDLE_MS);
+    expect(recentStats(s, 10)).toMatchObject({ attempts: 2, fails: 1, completionMs: 12000, totalMs: 20500 });
+    expect(s.history.map((session) => session.attempts)).toEqual([1, 1]);
+  });
+
+  it('keeps older session totals without inventing individual board results', () => {
+    const saved: ModeStats = {
+      current: { start: 1, last: 2, attempts: 7, passes: 7, fails: 0, passMs: 7000 },
+      history: [{ start: 0, last: 0, attempts: 132, passes: 132, fails: 0, passMs: 132000 }],
+    };
+    let s = loadModeStats(saved);
+    expect(s.history.map((session) => session.attempts)).toEqual([132, 7]);
+    expect(recentStats(s, 10)).toMatchObject({ attempts: 0, completionMs: null });
+    s = noteAttempt(s, 3, true, 20000);
+    expect(recentStats(s, 50)).toMatchObject({ attempts: 1, completionMs: 20000 });
+    expect(s.history.map((session) => session.attempts)).toEqual([132, 7]);
+  });
+
+  it('uses all available boards before a window fills, and clears them with a stats reset', () => {
+    const s = noteAttempt(noteAttempt(empty, 0, false, 4000), 1, true, 8000);
+    expect(recentStats(s, 10)).toEqual(recentStats(s, 50));
+    expect(recentStats(s, 10).attempts).toBe(2);
+    expect(recentStats(loadModeStats(empty), 50)).toMatchObject({ attempts: 0, failRate: null, totalMs: null });
+  });
 
   it('works out fail rate, average completion, average fail and time per pass', () => {
     let s = empty;
