@@ -62,6 +62,7 @@ function canvasContext() {
   return new Proxy({
     measureText: (text: string) => ({ width: text.length * 8 }),
     createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
     getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
   }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => {} });
 }
@@ -2049,7 +2050,6 @@ describe('Swordfight knockout messages', () => {
 
 describe('Navigation input during a move', () => {
   const key = (k: string): InputEvent => ({ type: 'keydown', key: k });
-  const click = (pos: [number, number]): InputEvent => ({ type: 'mousedown', button: 1, pos });
 
   it.each(['keyboard', 'pointer'] as const)('drops a %s turn made while a turn plays out, rather than playing it afterwards', async device => {
     const { DEFAULT_SETTINGS, NavigationGame } = await import('./navigation/game');
@@ -2089,10 +2089,84 @@ describe('Navigation input during a move', () => {
     instance.dispose?.();
   });
 
+  it.each(['aftertriple', 'cascade-practice'] as const)('%s continues on success and resets to a starting board on failure', async mode => {
+    const triples = await import('./dennav-tutorial/after-triple');
+    const cascades = await import('./dennav-tutorial/cascade-single');
+    const topic = mode === 'aftertriple' ? 'vertical-triple' : 'cascade-single';
+    const wrongTopic = mode === 'aftertriple' ? 'cascade-single' : 'vertical-triple';
+    const { LESSONS } = await import('./dennav-tutorial/lessons');
+    const { positionOf, INNER, TOP } = await import('./dennav-tutorial/engine');
+    const createGame = mode === 'aftertriple' ? vi.spyOn(triples, 'afterTripleGame') : vi.spyOn(cascades, 'cascadeSetupGame');
+    const store = new Store('dennav-tutorial');
+    store.set('lesson', topic);
+    store.set('mode', mode);
+    const { panel, buttons, selections } = panelHarness();
+    let now = 0;
+    vi.stubGlobal('document', anyNode());
+    const canvas = { after() {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }), width: 450, height: 600, style: {} };
+    const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, key) => key === 'ctx' || key === 'canvas' ? target[key] : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./dennav-tutorial/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
+    let game = createGame.mock.results[0].value! as ReturnType<typeof triples.afterTripleGame>;
+    const stats = () => store.get<import('./dennav-tutorial/practice-stats').ModeStats>(`practiceStats:${mode}:${topic}`, { current: null, history: [] });
+    const settle = () => { for (let i = 0; i < 200; i++) { now += 50; instance.frame([]); } };
+    const playExample = (id: string) => {
+      const example = LESSONS.find((l) => l.id === id)!.moments[0];
+      example.position.cells.forEach((colour, cell) => { game.board.cells[cell] = colour; });
+      game.targets = example.position.targets.map((t) => ({ ...t }));
+      game.entry = { ...example.position.entry };
+      const action = example.action;
+      if (action.kind !== 'rotate') throw new Error('Expected a turn');
+      instance.frame([key(String(4 - action.ring))]);
+      now += 10; instance.frame([key(action.clockwise ? 'arrowright' : 'arrowleft')]);
+      settle();
+    };
+    // The generated starting board is not an attempt.
+    expect(stats().current).toBeNull();
+    playExample(topic);
+    expect(stats().current).toMatchObject({ attempts: 1, passes: 1, fails: 0 });
+    expect(createGame).toHaveBeenCalledTimes(1);
+    playExample(wrongTopic);
+    expect(stats().current).toMatchObject({ attempts: 2, passes: 1, fails: 1 });
+    expect(createGame).toHaveBeenCalledTimes(2);
+    const failedGame = game;
+    game = createGame.mock.results[1].value! as ReturnType<typeof triples.afterTripleGame>;
+    expect(game).not.toBe(failedGame);
+    const initial = positionOf(game);
+    // Clearing pieces to make room is allowed and doesn't end an attempt.
+    game.board.cells.fill(-1);
+    game.board.cells[INNER * 8] = game.board.cells[INNER * 8 + 1] = 0;
+    game.targets = [{ ring: INNER, octant: 7, colour: 4, wild: true }, { ring: TOP, octant: 7, colour: 4, wild: false }];
+    game.entry = { colour: 0, octant: 2 };
+    now += 10; instance.frame([key('space')]); settle();
+    expect(game.board.cells.every((c) => c === -1)).toBe(true);
+    expect(stats().current).toMatchObject({ attempts: 2 });
+    expect(createGame).toHaveBeenCalledTimes(2);
+    // Retry restores the initial position and its stream, while the abandoned attempt fails once.
+    buttons.get('Play:Practice:Retry board')!();
+    expect(createGame).toHaveBeenCalledTimes(3);
+    const retry = createGame.mock.results[2].value! as ReturnType<typeof triples.afterTripleGame>;
+    expect(positionOf(retry)).toEqual(initial);
+    expect(stats().current).toMatchObject({ attempts: 3, fails: 2 });
+    // A booch is a failed attempt and automatically deals a fresh continuous board.
+    retry.entry.octant = 0;
+    for (let ring = 0; ring < 4; ring++) retry.board.cells[ring * 8] = ring;
+    now += 10; instance.frame([key('space')]); settle();
+    expect(stats().current).toMatchObject({ attempts: 4, fails: 3 });
+    expect(createGame).toHaveBeenCalledTimes(4);
+    // 4.5 still starts blank, using the existing from-scratch flow.
+    if (mode === 'cascade-practice') selections.get('Play:Tutorial:Topic')!(3);
+    const position = vi.spyOn(await import('./dennav-tutorial/engine'), 'positionOf');
+    selections.get('Play:Tutorial:Lesson')!('practise');
+    instance.frame([]);
+    expect(position.mock.results.at(-1)!.value.cells.every((c: number) => c === -1)).toBe(true);
+    position.mockRestore(); createGame.mockRestore();
+    instance.dispose?.();
+  });
+
   it('After a triple drops a keyboard move made while one plays out', async () => {
-    const device = 'keyboard' as const;
-    const { AfterTriplePlay } = await import('./dennav-tutorial/after-triple');
-    const move = vi.spyOn(AfterTriplePlay.prototype, 'move');
+    const { NavigationGame } = await import('./navigation/game');
+    const move = vi.spyOn(NavigationGame.prototype, 'rotate');
     const store = new Store('dennav-tutorial');
     store.set('lesson', 'vertical-triple');
     store.set('mode', 'aftertriple');
@@ -2103,11 +2177,11 @@ describe('Navigation input during a move', () => {
     const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, key) => key === 'ctx' || key === 'canvas' ? target[key] : () => ({ width: 0, height: 0 }) });
     const factory = (await import('./dennav-tutorial/index')).default;
     const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
-    // The triple breaks on its own; let it play out.
-    for (let i = 0; i < 200; i++) { now += 50; instance.frame([]); }
+    // The opening triple has already been applied; count only player turns.
+    move.mockClear();
     // Ring 1 (innermost) has the board's stars after the break.
     instance.frame([key('1')]);
-    const turn = device === 'keyboard' ? [key('arrowright')] : [click([225, 300 - 55])];
+    const turn = [key('arrowright')];
     now += 10; instance.frame(turn);
     expect(move).toHaveBeenCalledTimes(1);
     now += 40; instance.frame(turn);
@@ -2120,8 +2194,8 @@ describe('Navigation input during a move', () => {
   });
 
   it('After a triple turns a ring by dragging it, as in Dennav', async () => {
-    const { AfterTriplePlay } = await import('./dennav-tutorial/after-triple');
-    const move = vi.spyOn(AfterTriplePlay.prototype, 'move');
+    const { NavigationGame } = await import('./navigation/game');
+    const move = vi.spyOn(NavigationGame.prototype, 'rotate');
     const store = new Store('dennav-tutorial');
     // Saved before After a triple moved into Vertical triple: still opens it.
     store.set('lesson', 'after-triple');
@@ -2138,7 +2212,7 @@ describe('Navigation input during a move', () => {
     const screen = new Proxy({ ctx: canvasContext(), canvas, width: 450, height: 600 }, { get: (target, key) => key === 'ctx' || key === 'canvas' || key === 'width' || key === 'height' ? target[key] : () => ({ width: 0, height: 0 }) });
     const factory = (await import('./dennav-tutorial/index')).default;
     const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
-    for (let i = 0; i < 200; i++) { now += 50; instance.frame([]); }
+    move.mockClear();
     const pointer = (type: string, x: number, y: number) => listeners.get(type)!({ button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, preventDefault() {} });
     // Press on ring 1 (the innermost) straight above the centre, then drag a sixth of the way round clockwise.
     pointer('pointerdown', 225, 300 - 55);
@@ -2168,7 +2242,7 @@ describe('Navigation sessions and replay', () => {
     const before = recorder.fingerprint!();
     const key = settingsKey(settings);
     const history = store.history(key);
-    const toggle = toggles.get('Settings:Appearance:Match wild targets to pieces')!;
+    const toggle = toggles.get('Settings:Appearance:Recolour wild targets')!;
     for (const on of [true, false]) {
       toggle(on);
       instance.frame([]);

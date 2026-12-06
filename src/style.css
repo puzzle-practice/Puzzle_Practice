@@ -547,6 +547,10 @@ a {
   user-select: none;
 }
 
+.navigation-appearance > .panel-toggles {
+  grid-template-columns: 1fr;
+}
+
 .panel-switch {
   position: relative;
   flex: none;

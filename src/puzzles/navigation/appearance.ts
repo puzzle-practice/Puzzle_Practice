@@ -9,7 +9,9 @@ import type { Target } from './logic';
 export function targetAppearance(panel: Panel): () => boolean {
   const store = new Store('navigation');
   let match = store.get<boolean>('matchWildTargetColour', false);
-  panel.settings.group('Appearance').toggle('Match wild targets to pieces', () => match, (on) => {
+  const appearance = panel.settings.group('Appearance');
+  appearance.element.classList.add('navigation-appearance');
+  appearance.toggle('Recolour wild targets', () => match, (on) => {
     match = on; store.set('matchWildTargetColour', on);
   });
   return () => match;

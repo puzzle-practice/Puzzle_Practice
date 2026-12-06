@@ -21,7 +21,7 @@ import {
   type Action, type BadBuild, type BuildGuess, type VerticalPlan, type Example, type Link, type Mistake, type Outcome, type Position,
 } from './engine';
 import { LESSONS, TOPICS, VEGAS_AS_PLAYED, type Lesson } from './lessons';
-import { AfterTriplePlay, dealAfterTriple } from './after-triple';
+import { afterTripleGame, dealAfterTriple, type AfterTripleDeal } from './after-triple';
 import { notesFor } from './lesson-notes';
 import { besideTop, checkPlan, dealPlanningBoard, paintPlan, planningOptions, type PlanCheck, type PlanningOption } from './planning';
 import { builtComboIssue, buildOptionsFor, checkBuildTurned, solutionsFor, unturnedCell, type BuildIssue, type Strictness } from './build-position';
@@ -188,13 +188,14 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   const isCascade = () => mode.startsWith('cascade-');
   /** Practice in the topics without a flow of their own: build the whole combo on a fresh board. */
   const fromScratchPractice = () => mode === 'practise';
-  const isTraining = () => isCascade() || fromScratchPractice();
+  const continuousTraining = () => mode === 'cascade-practice' || mode === 'aftertriple';
+  const isTraining = () => isCascade() || fromScratchPractice() || mode === 'aftertriple';
   // Normal Dennav speed whenever the player moves the rings; Slow is only for watching.
-  const isSlow = () => mode !== 'donkey' && mode !== 'aftertriple' && !isTraining() && (replaying || (slow && !playing()));
+  const isSlow = () => mode !== 'donkey' && !isTraining() && (replaying || (slow && !playing()));
   const speed = () => (isSlow() ? 2 : 1);
   const busy = () => scenes.length > 0;
   /** Modes where the player moves the rings. */
-  const playing = () => isCascade() || mode === 'practise' || mode === 'scratch' || mode === 'donkey' || mode === 'donkeyring' || mode === 'donkeybase' || mode === 'donkeylayer' || isR3() || mode === 'build' || mode === 'finish' || (mode === 'aftertriple' && !!afterTriple && afterTriple.phase !== 'ready');
+  const playing = () => isTraining() || mode === 'scratch' || mode === 'donkey' || mode === 'donkeyring' || mode === 'donkeybase' || mode === 'donkeylayer' || isR3() || mode === 'build' || mode === 'finish';
 
   function playScenes(list: Scene[], captions: Map<Scene, string>, done: (() => void) | null = null): void {
     const targets = mode === 'donkey' ? targetsBeforeClears(list, shown.targets) : null;
@@ -871,7 +872,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     if (mode === 'donkeyring') { donkeyRingMove(action); return; }
     if (mode === 'donkeybase' || mode === 'donkeylayer') { donkeyStageMove(action); return; }
     if (isR3()) { r3Move(action); return; }
-    if (mode === 'aftertriple') { afterTripleMove(action); return; }
     // A move made while one plays out is dropped, as in the game: nothing waits its turn.
     if (busy()) return;
     if (mode === 'scratch') lastMove = { before: positionOf(game), action };
@@ -924,7 +924,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   /** The drill and lesson the open session belongs to, while one is open. */
   let statsOpen: string | null = null;
   const statsCache = new Map<string, ModeStats>();
-  const statsKeyFor = (m: Mode): string | null => (m === 'donkey' || m === 'donkeyring' || m === 'donkeybase' || m === 'donkeylayer' || isR3(m) || m.startsWith('cascade-') || m === 'practise' ? `${m}:${lesson().id}` : null);
+  const statsKeyFor = (m: Mode): string | null => (m === 'donkey' || m === 'donkeyring' || m === 'donkeybase' || m === 'donkeylayer' || isR3(m) || m.startsWith('cascade-') || m === 'practise' || m === 'aftertriple' ? `${m}:${lesson().id}` : null);
   function statsFor(key: string): ModeStats {
     let stats = statsCache.get(key);
     if (!stats) {
@@ -1013,7 +1013,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     return box;
   }
   /** Practice drills always show their time to pass, even with the full stats off. */
-  const practiceDrill = (m: Mode) => m === 'practise' || m === 'donkey' || m === 'cascade-practice';
+  const practiceDrill = (m: Mode) => m === 'practise' || m === 'donkey' || m === 'cascade-practice' || m === 'aftertriple';
   const headlines: { mode: Mode; element: HTMLElement }[] = [];
   function renderStats(): void {
     for (const view of headlines) {
@@ -1384,6 +1384,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
 
   // --- Cascade setup drills, continuous cascade play, and vertical triples from scratch. ---
   let trainingDeal: CascadeDeal | null = null, trainingInitial: Position | null = null;
+  let trainingTriple: AfterTripleDeal | null = null;
   let trainingSeed = 1, trainingBoard = 0, trainingMoves = 0, trainingFirstMove: number | null = null;
   let trainingStopped = false, trainingFailed = false, trainingSubmitPending = false, trainingNextAt = 0;
   const setupTraining = () => mode === 'cascade-open' || mode === 'cascade-setup';
@@ -1394,14 +1395,15 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   function newTraining(): void {
     abandonTraining();
     trainingDeal = isCascade() && mode !== 'cascade-open' ? dealCascadeSetup(rng) : null;
-    trainingSeed = trainingDeal?.seed ?? rng.integer(1, 0x7fffffff);
+    trainingTriple = mode === 'aftertriple' ? dealAfterTriple(rng) : null;
+    trainingSeed = trainingTriple?.seed ?? trainingDeal?.seed ?? rng.integer(1, 0x7fffffff);
     trainingBoard++;
     resetTraining();
   }
   function resetTraining(): void {
     abandonTraining();
     input.drain();
-    game = trainingDeal ? cascadeSetupGame(trainingDeal) : new NavigationGame(SETTINGS, trainingSeed, undefined, (mode === 'cascade-open' || fromScratchPractice()) && opening());
+    game = trainingTriple ? afterTripleGame(trainingTriple) : trainingDeal ? cascadeSetupGame(trainingDeal) : new NavigationGame(SETTINGS, trainingSeed, undefined, (mode === 'cascade-open' || fromScratchPractice()) && opening());
     trainingInitial = positionOf(game);
     shown = positionOf(game);
     stopScenes(); marks = []; arrowRing = null; lastMove = null; goal = null; start = null;
@@ -1446,12 +1448,16 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     const after = positionOf(g), o = outcome(list, after);
     const done = () => {
       shown = positionOf(g);
-      if (g.booched) { failTraining({ message: 'That drop booched.', cells: [before.entry.octant] }, mode === 'cascade-practice'); return; }
+      if (g.booched) { failTraining({ message: 'That drop booched.', cells: [before.entry.octant] }, continuousTraining()); return; }
       if (setupTraining() && o.links.length) { failTraining({ message: 'A clear went off before the setup was ready.', cells: [] }, !pauseBuildOnFail); return; }
-      if (mode === 'cascade-practice') {
-        if (!hasInnerWilds(after)) { failTraining({ message: 'Ring 1 lost its wilds.', cells: [] }, true); return; }
+      if (continuousTraining()) {
+        if (mode === 'cascade-practice' && !hasInnerWilds(after)) { failTraining({ message: 'Ring 1 lost its wilds.', cells: [] }, true); return; }
         if (o.charted !== null) {
-          recordAttempt(lesson().accepts(o), Date.now() - trainingFirstMove!);
+          if (!lesson().accepts(o)) {
+            failTraining({ message: `That wasn’t ${lesson().title.toLowerCase()}.`, cells: [] }, true);
+            return;
+          }
+          recordAttempt(true, Date.now() - trainingFirstMove!);
           trainingFirstMove = null; trainingMoves = 0;
         }
       } else if (fromScratchPractice() && (o.charted !== null || setsOff(o))) {
@@ -1904,11 +1910,11 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     if (!current && mode === 'practise' && game && goal && showGoal) drawGoal(goal, scene.cells);
     if (!current) {
       if (arrowRing) drawArrow(arrowRing.ring, arrowRing.clockwise);
-      if (playing() && game && !game.finished && !isTraining() && mode !== 'scratch' && mode !== 'donkey' && mode !== 'donkeyring' && mode !== 'donkeybase' && mode !== 'donkeylayer' && !isR3() && mode !== 'build' && mode !== 'finish' && mode !== 'aftertriple') star(game.entry.colour, game.entry.octant, INCOMING_RADIUS);
+      if (playing() && game && !game.finished && !isTraining() && mode !== 'scratch' && mode !== 'donkey' && mode !== 'donkeyring' && mode !== 'donkeybase' && mode !== 'donkeylayer' && !isR3() && mode !== 'build' && mode !== 'finish') star(game.entry.colour, game.entry.octant, INCOMING_RADIUS);
       if (mode === 'when' && bad && bad.moves[buildAt]?.kind === 'drop') star(bad.boards[buildAt].entry.colour, bad.boards[buildAt].entry.octant, INCOMING_RADIUS);
     }
     // From scratch keeps the next star in view while a move plays out.
-    if (!scene.incoming && ((isTraining() && !trainingStopped) || mode === 'scratch' || mode === 'donkey' || (mode === 'donkeyring' && !ringStopped) || (mode === 'donkeylayer' && !stageStopped) || (isR3() && !r3Stopped) || (mode === 'build' && !buildStopped) || (mode === 'finish' && !finishStopped) || mode === 'aftertriple') && game && !game.finished) star(game.entry.colour, game.entry.octant, INCOMING_RADIUS);
+    if (!scene.incoming && ((isTraining() && !trainingStopped) || mode === 'scratch' || mode === 'donkey' || (mode === 'donkeyring' && !ringStopped) || (mode === 'donkeylayer' && !stageStopped) || (isR3() && !r3Stopped) || (mode === 'build' && !buildStopped) || (mode === 'finish' && !finishStopped)) && game && !game.finished) star(game.entry.colour, game.entry.octant, INCOMING_RADIUS);
     drawCaption(captionText);
     if (clearNotice) {
       const elapsed = now - clearNotice.at;
@@ -1966,7 +1972,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     renderText();
     sceneMarks = null; donkeyBreak = null; donkeyEnded = false; replaying = false; stepping = false;
     scenes = []; marks = []; status = ''; mistake = null; bad = null; game = null; start = null;
-    waiting = false; afterScenes = null; afterTripleAt = 0; planNextAt = 0; planPaintWith = null; planPainting = false;
+    waiting = false; afterScenes = null; planNextAt = 0; planPaintWith = null; planPainting = false;
     buildResetPending = false; buildSubmitPending = false; buildNextAt = 0; buildStopped = false; buildFailed = false; buildSolutionShown = false;
     // Every example shown is a fresh one, made from the topic's boards.
     if (mode === 'learn') newExample();
@@ -1982,7 +1988,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     else if (isStage()) newDonkeyStage();
     else if (isR3()) newR3();
     else if (mode === 'when') newBadBuild();
-    else if (mode === 'aftertriple') newAfterTriple();
     else newMistake();
     renderStats();
   }
@@ -1990,51 +1995,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     lessonIndex = index; momentIndex = 0; store.set('lesson', lesson().id);
     renderText();
     setMode(mode);
-  }
-
-  // --- After a triple: a vertical triple breaks, then the board plays on as normal until a new board ---
-  let afterTriple: AfterTriplePlay | null = null;
-  /** When the dealt board's triple goes off (0 once it has). */
-  let afterTripleAt = 0;
-  /** How long the board before the break stays up, with the turn's arrow, before the move plays. */
-  const AFTER_TRIPLE_PAUSE_MS = 900;
-  function newAfterTriple(): void {
-    stopScenes(); clearNotice = null;
-    const deal = dealAfterTriple(rng);
-    afterTriple = new AfterTriplePlay(deal, act);
-    game = afterTriple.game;
-    shown = positionOf(game);
-    upcoming = []; marks = []; status = ''; captionText = ''; moves = 0; selected = RINGS - 1;
-    arrowRing = deal.action.kind === 'rotate' ? { ring: deal.action.ring, clockwise: deal.action.clockwise } : null;
-    afterTripleAt = ticks() + AFTER_TRIPLE_PAUSE_MS;
-  }
-  function breakAfterTriple(): void {
-    afterTripleAt = 0;
-    const play = afterTriple;
-    if (!play) return;
-    arrowRing = null;
-    playScenes(play.break(), new Map(), afterTripleSettled);
-  }
-  /** Once a move has played out: the board as it stands. */
-  function afterTripleSettled(): void {
-    if (!afterTriple) return;
-    shown = positionOf(afterTriple.game);
-  }
-  /** Free play after the break: no judging, and a move made while one plays out is dropped, as in the game. */
-  function afterTripleMove(action: Action): void {
-    const play = afterTriple;
-    if (!play || play.phase !== 'play') return;
-    if (busy()) return;
-    const list = play.move(action);
-    if (play.game.booched) {
-      // The board has ended: it stays up until a new one.
-      shown = positionOf(play.game);
-      captionText = 'Board booched'; status = `Board booched. ${newBoardKeyLabel()} deals a new board.`;
-      return;
-    }
-    if (!list.length) return;
-    moves++;
-    playScenes(list, new Map(), afterTripleSettled);
   }
 
   // --- Panel ---
@@ -2238,7 +2198,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     addControls(group, true, drill);
     addStats(group, drill);
   }
-  for (const drill of ['cascade-practice', 'practise'] as const) {
+  for (const drill of ['cascade-practice', 'practise', 'aftertriple'] as const) {
     const group = panel.group('Practice', { hidden: () => mode !== drill || !isTraining() });
     group.button(`New board (${newBoardKeyLabel()})`, newTraining)
       .button('Retry board', resetTraining);
@@ -2281,9 +2241,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   when.append(rowBreak());
   when.button('Show answer', () => { if (!bad) return; found = true; showBuild(bad.culprit + 1); status = wrongMoveText(); }, { disabled: () => !bad || found });
   when.toggle('Slow', () => slow, (on) => { slow = on; store.set('slow', on); });
-
-  const afterTripleGroup = panel.group('After a triple', { hidden: () => mode !== 'aftertriple' });
-  afterTripleGroup.button(`New board (${newBoardKeyLabel()})`, newAfterTriple, { variant: 'primary', title: 'A fresh board: a vertical triple breaks on it, then play on as normal' });
 
   const debug = panel.group(undefined, { hidden: () => !debugMode });
   debug.button('Export board', () => {
@@ -2331,7 +2288,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     else if (mode === 'when') newBadBuild();
     else if (mode === 'learn') newExample();
     else if (mode === 'steps' && hasSteps()) newSteps();
-    else if (mode === 'aftertriple') newAfterTriple();
   }
   return {
     dispose() {
@@ -2468,7 +2424,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
         if (r3ResetPending) { const failure = status; newR3(); status = `Last fail: ${failure}`; }
         else if (r3NextAt && ticks() >= r3NextAt) newR3();
       }
-      if (mode === 'aftertriple' && afterTripleAt && ticks() >= afterTripleAt) breakAfterTriple();
       if (mode === 'scratch' && settleAt && ticks() >= settleAt && !busy()) judgeScratch();
       syncPlanDetails();
       draw(ticks());
