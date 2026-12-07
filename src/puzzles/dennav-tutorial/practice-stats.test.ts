@@ -1,5 +1,29 @@
 import { expect, it } from 'vitest';
-import { GRAPH_POINTS_KEPT, endSession, graphStats, loadModeStats, noteAttempt, type ModeStats } from './practice-stats';
+import { GRAPH_POINTS_KEPT, endSession, graphStats, loadModeStats, noteAttempt, recentStats, statsOf, type ModeStats } from './practice-stats';
+
+it('adds failed attempt time and ten seconds of booch time to the following solve', () => {
+  let stats: ModeStats = { current: null, history: [] };
+  stats = noteAttempt(stats, 1, false, 20000);
+  stats = noteAttempt(stats, 2, true, 30000);
+  expect(graphStats(stats, 'attempts', 1)[0].totalMs).toBe(60000);
+  expect(statsOf([stats.current!]).totalMs).toBe(60000);
+  expect(recentStats(stats, 10).totalMs).toBe(60000);
+  stats = noteAttempt(stats, 3, true, 25000);
+  expect(graphStats(stats, 'attempts', 1)[0].totalMs).toBe(25000);
+});
+
+it('updates saved graph totals from the old booch estimate without losing long failure runs', () => {
+  let stats: ModeStats = { current: null, history: [] };
+  for (let i = 0; i < 100; i++) stats = noteAttempt(stats, i, false, 2000);
+  stats = noteAttempt(stats, 100, true, 30000);
+  stats.graphAttempts = stats.graphAttempts!.map(({ precedingFails, precedingFailMs, ...a }) => a.passed
+    ? { ...a, timeToPassMs: a.ms + precedingFailMs! + precedingFails! * 4500 } : a);
+  expect(stats.graphAttempts.at(-1)!.timeToPassMs).toBe(680000);
+  const loaded = loadModeStats(stats);
+  expect(graphStats(loaded, 'attempts', 1)[0].totalMs).toBe(1230000);
+  expect(graphStats(loadModeStats(loaded), 'attempts', 1)[0].totalMs).toBe(1230000);
+  expect(stats.graphAttempts.at(-1)!.timeToPassMs).toBe(680000);
+});
 
 it('switches graph history between sessions and individual attempts including consecutive failures', () => {
   let stats: ModeStats = { current: null, history: [] };
@@ -10,7 +34,7 @@ it('switches graph history between sessions and individual attempts including co
   stats = noteAttempt(stats, 4, true, 4000);
   const attempts = graphStats(stats, 'attempts', 3);
   expect(attempts.map((s) => [s.failRate, s.completionMs, s.totalMs])).toEqual([
-    [1, null, null], [0, 3000, 15000], [0, 4000, 4000],
+    [1, null, null], [0, 3000, 26000], [0, 4000, 4000],
   ]);
   expect(graphStats(stats, 'sessions', 1).map((s) => s.completionMs)).toEqual([4000]);
   expect(graphStats(stats, 'sessions', 2).map((s) => s.attempts)).toEqual([3, 1]);
@@ -24,7 +48,7 @@ it('bounds exact attempt storage while preserving rolling success totals', () =>
   expect(stats.graphAttempts).toHaveLength(GRAPH_POINTS_KEPT);
   expect(graphStats(stats, 'attempts', 10)).toHaveLength(10);
   expect(stats.recent).toEqual([{ passed: false, ms: 19900, count: 200 }, { passed: true, ms: 500 }]);
-  expect(graphStats(stats, 'attempts', 1)[0].totalMs).toBe(920400);
+  expect(graphStats(stats, 'attempts', 1)[0].totalMs).toBe(2020400);
 });
 
 it('migrates only exact historical attempts without inventing durations for grouped failures', () => {
@@ -32,5 +56,5 @@ it('migrates only exact historical attempts without inventing durations for grou
     { passed: true, ms: 1000 }, { passed: false, ms: 3000, count: 2 },
     { passed: false, ms: 2000 }, { passed: true, ms: 4000 },
   ] });
-  expect(stats.graphAttempts).toEqual([{ passed: false, ms: 2000 }, { passed: true, ms: 4000, timeToPassMs: 22500 }]);
+  expect(stats.graphAttempts).toEqual([{ passed: false, ms: 2000 }, { passed: true, ms: 4000, precedingFails: 3, precedingFailMs: 5000 }]);
 });
