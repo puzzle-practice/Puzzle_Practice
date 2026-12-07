@@ -2061,6 +2061,62 @@ describe('Swordfight knockout messages', () => {
 describe('Navigation input during a move', () => {
   const key = (k: string): InputEvent => ({ type: 'keydown', key: k });
 
+  it.each([
+    ['donkeyring', 'donkey', 'Build Ring 1', 'space'],
+    ['donkeybase', 'donkey', 'Position the base', 'arrowright'],
+    ['donkeylayer', 'donkey', 'Build layer 2', 'space'],
+    ['r3fill', 'top-double', 'Fill the targets', 'space'],
+    ['r3stack', 'drop-in-vertical', 'Stack the pair', 'space'],
+    ['r3build', 'top-double', 'Build the combo', 'space'],
+  ])('%s counts an abandoned attempt once through both New board and Retry', async (mode, topic, title, move) => {
+    const store = new Store('dennav-tutorial');
+    store.set('lesson', topic); store.set('mode', mode);
+    const { panel, buttons } = panelHarness();
+    vi.stubGlobal('document', anyNode());
+    const canvas = { after() {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }), width: 450, height: 600, style: {} };
+    const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, key) => key === 'ctx' || key === 'canvas' ? target[key] : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./dennav-tutorial/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => 0 } as unknown as PuzzleContext);
+    const stats = () => store.get<import('./dennav-tutorial/practice-stats').ModeStats>(`practiceStats:${mode}:${topic}`, { current: null, history: [] });
+    expect(stats().current).toBeNull();
+    // A new-board shortcut during the move cancels it and abandons the attempt once.
+    instance.frame([key(move)]);
+    instance.frame([key('r')]);
+    expect(stats().current).toMatchObject({ attempts: 1, fails: 1 });
+    instance.frame([key('r')]);
+    expect(stats().current).toMatchObject({ attempts: 1, fails: 1 });
+    instance.frame([key(move)]);
+    buttons.get(`Play:${title}:Retry board`)!();
+    expect(stats().current).toMatchObject({ attempts: 2, fails: 2 });
+    buttons.get(`Play:${title}:Retry board`)!();
+    expect(stats().current).toMatchObject({ attempts: 2, fails: 2 });
+    instance.dispose?.();
+  });
+
+  it('Finish the Combo replays a move requested during its animation', async () => {
+    const { NavigationGame } = await import('./navigation/game');
+    const rotate = vi.spyOn(NavigationGame.prototype, 'rotate');
+    const store = new Store('dennav-tutorial');
+    store.set('lesson', 'vertical-triple'); store.set('mode', 'finish');
+    const { panel, buttons } = panelHarness();
+    let now = 0;
+    vi.stubGlobal('document', anyNode());
+    const canvas = { after() {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }), width: 450, height: 600, style: {} };
+    const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, key) => key === 'ctx' || key === 'canvas' ? target[key] : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./dennav-tutorial/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
+    rotate.mockClear();
+    instance.frame([key('1'), key('arrowright')]);
+    expect(rotate).toHaveBeenCalledTimes(1);
+    buttons.get('Play:Finish the Combo:Replay last move slowly')!();
+    expect(rotate).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 200 && rotate.mock.calls.length === 1; i++) {
+      now += 50; instance.frame([]);
+    }
+    expect(rotate).toHaveBeenCalledTimes(2);
+    instance.dispose?.();
+  });
+
   it.each(['keyboard', 'pointer'] as const)('drops a %s turn made while a turn plays out, rather than playing it afterwards', async device => {
     const { DEFAULT_SETTINGS, NavigationGame } = await import('./navigation/game');
     const rotate = vi.spyOn(NavigationGame.prototype, 'rotate');
