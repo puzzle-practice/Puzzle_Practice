@@ -9,6 +9,10 @@ import { DEFAULT_FACE } from './duty/face';
 import { END_HOLD_MS } from './end-hold';
 import type { Panel } from './panel';
 import type { InputEvent, Point } from './input';
+import type { VideoExportOptions } from './video-export';
+
+const videoExport = vi.hoisted(() => vi.fn());
+vi.mock('./video-export', () => ({ exportReplayVideo: videoExport, REPORT_SECONDS: 5 }));
 
 class Element {
   value = '';
@@ -24,13 +28,20 @@ function harness(puzzle = 'distilling') {
   let now = 0;
   const buttons = new Map<string, () => void>();
   const setters = new Map<string, (value: number) => void>();
+  const choices = new Map<string, unknown>();
+  const selections = new Map<string, (value: unknown) => void>();
+  const disabled = new Map<string, () => boolean>();
   let note = () => '';
   const group = {
     append: () => group,
-    button: (label: string, action: () => void) => { buttons.set(label, action); return group; },
+    button: (label: string, action: () => void, options?: { disabled?: () => boolean }) => {
+      buttons.set(label, action); if (options?.disabled) disabled.set(label, options.disabled); return group;
+    },
     range: (label: string, _get: unknown, set: (value: number) => void) => { setters.set(label, set); return group; },
     number: (label: string, _get: unknown, set: (value: number) => void) => { setters.set(label, set); return group; },
-    select: (label: string, _options: unknown, _get: unknown, set: (value: number) => void) => { setters.set(label, set); return group; },
+    select: (label: string, options: unknown, _get: unknown, set: (value: unknown) => void) => {
+      choices.set(label, options); selections.set(label, set); setters.set(label, set); return group;
+    },
     note: (get: () => string) => { note = get; return group; },
   };
   const reports: unknown[] = [];
@@ -70,7 +81,7 @@ function harness(puzzle = 'distilling') {
   (time) => { if (time !== null) now = time; },
   () => simulate(recorder.frame([], [-1, -1], now)));
   return {
-    recorder, store, buttons, setters, reports, note: () => note(),
+    recorder, store, buttons, setters, choices, selections, disabled, reports, note: () => note(),
     frame: (time: number, events: InputEvent[], mouse: Point) => { now = time; simulate(recorder.frame(events, mouse, now)); },
     finish: (time: number) => { now = time; return recorder.finish('Finished')!; },
     state: () => ({ strikes: [...strikes], painted: [...painted], updates: [...updates] }),
@@ -92,6 +103,89 @@ beforeEach(async () => {
   vi.stubGlobal('document', { createElement: () => { const el = new Element(); elements.push(el); return el; } });
 });
 afterEach(async () => { await replayWrites.idle(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe('shared replay video export', () => {
+  beforeEach(() => {
+    videoExport.mockReset().mockResolvedValue({ blob: { size: 19_000_000 }, seconds: 10, renderMs: 0, quantizer: 29 });
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { setTimeout: vi.fn() }));
+    vi.stubGlobal('VideoEncoder', class {});
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:video');
+  });
+
+  async function recorded(puzzle = 'distilling') {
+    const h = harness(puzzle);
+    h.recorder.begin({}, {});
+    h.frame(100, [{ type: 'keydown', key: 'space' }], [0, 0]);
+    h.finish(10_000);
+    await replayWrites.idle();
+    return h;
+  }
+  async function save(h: Awaited<ReturnType<typeof recorded>>) {
+    h.buttons.get('Save as MP4')!();
+    await vi.waitFor(() => expect(h.note()).toMatch(/Video saved|could not be made|Video cancelled/));
+  }
+
+  it.each(['navigation', 'bilging', 'sailing', 'rigging', 'gunning', 'patching', 'weaving', 'shipwrightery',
+    'alchemistry', 'blacksmithing', 'distilling', 'forage', 'treasure-haul', 'vampire-carp', 'swordfight', 'rumble'])
+  ('offers the same two video choices for %s without loading an encoder', puzzle => {
+    const h = harness(puzzle);
+    expect(h.buttons.has('Save as MP4')).toBe(true);
+    expect(h.choices.get('Video')).toEqual([
+      { value: 'discord', label: 'Discord (under 20 MB)' }, { value: 'quality', label: 'Highest quality' },
+    ]);
+    expect(h.choices.has('Video size limit')).toBe(false);
+    expect(h.choices.has('Video frame rate')).toBe(false);
+    expect(videoExport).not.toHaveBeenCalled();
+    h.recorder.dispose();
+  });
+
+  it('fits Discord exports below 20 MB and remembers each puzzle separately', async () => {
+    const h = await recorded();
+    await save(h);
+    const options = videoExport.mock.calls[0][0] as VideoExportOptions;
+    expect(options).toMatchObject({ fps: 30, maxBytes: 20_000_000, highestQuality: false });
+    expect(options.expectedSeconds).toBeGreaterThan(15);
+    expect(URL.createObjectURL).toHaveBeenCalledOnce();
+    const preferences = new Store('global');
+    expect(preferences.get('videoFit:distilling', null)).not.toBeNull();
+    expect(preferences.get('videoFit:forage', null)).toBeNull();
+    h.recorder.dispose();
+  });
+
+  it.each(['selection', 'saved no-limit choice'])('uses uncapped 60 fps highest quality from %s', async source => {
+    const h = await recorded();
+    if (source === 'selection') h.selections.get('Video')!('quality');
+    else new Store('global').set('videoMaxMb', 0);
+    await save(h);
+    expect(videoExport).toHaveBeenCalledOnce();
+    expect(videoExport.mock.calls[0][0]).toMatchObject({ fps: 60, maxBytes: undefined, highestQuality: true });
+    expect(videoExport.mock.calls[0][0].quantizers).toBeUndefined();
+    h.recorder.dispose();
+  });
+
+  it.each([20_000_000, 21_000_000])('never downloads a %i-byte Discord export, including after its final fallback', async size => {
+    videoExport.mockResolvedValue({ blob: { size }, seconds: 10, renderMs: 0 });
+    const h = await recorded();
+    await save(h);
+    expect(h.note()).toContain('could not be fitted below Discord');
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    h.recorder.dispose();
+  });
+
+  it('keeps Stop available during export and discards a cancelled result', async () => {
+    let finish!: (video: object) => void;
+    videoExport.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const h = await recorded();
+    h.buttons.get('Save as MP4')!();
+    await vi.waitFor(() => expect(videoExport).toHaveBeenCalledOnce());
+    expect(h.disabled.get('Stop')!()).toBe(false);
+    h.buttons.get('Stop')!();
+    finish({ blob: { size: 1_000_000 }, seconds: 10, renderMs: 0 });
+    await vi.waitFor(() => expect(h.note()).toContain('Video cancelled'));
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    h.recorder.dispose();
+  });
+});
 
 describe('duty reports with replays', () => {
   it("saves the run's report, plays it back as that pirate and shows the report when it ends", async () => {

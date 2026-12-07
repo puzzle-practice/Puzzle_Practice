@@ -6,11 +6,13 @@ const state = vi.hoisted(() => ({
   captured: [] as { at: number; volume: number; buffer: object }[],
   artReady: vi.fn(async (_card: unknown) => {}),
   disposed: vi.fn(),
+  videoRates: [] as unknown[],
+  audioRates: [] as unknown[],
 }));
 
 vi.mock('mediabunny', () => ({
   QUALITY_HIGH: 1,
-  Quality: class {},
+  Quality: class { constructor(readonly level: unknown) {} },
   BufferTarget: class { buffer = new ArrayBuffer(1); },
   Mp4OutputFormat: class {},
   Output: class {
@@ -29,10 +31,13 @@ vi.mock('mediabunny', () => ({
   },
   CanvasSource: class {
     frames: (typeof state.files)[number]['frames'] = [];
-    constructor(private source: { image: string }) {}
+    constructor(private source: { image: string }, options: { bitrate: unknown }) { state.videoRates.push(options.bitrate); }
     async add(at: number, duration: number) { this.frames.push({ image: this.source.image, at, duration }); }
   },
-  AudioBufferSource: class { async add() {} },
+  AudioBufferSource: class {
+    constructor(options: { bitrate: unknown }) { state.audioRates.push(options.bitrate); }
+    async add() {}
+  },
   getFirstEncodableVideoCodec: async () => 'avc',
   getFirstEncodableAudioCodec: async () => 'aac',
 }));
@@ -55,6 +60,7 @@ beforeEach(() => {
   state.files = []; state.soundStarts = []; state.captured = [];
   state.artReady.mockReset().mockResolvedValue(undefined);
   state.disposed.mockClear();
+  state.videoRates = []; state.audioRates = [];
   playing = false; draws = 0;
   card = {} as HTMLElement;
   const game = { width: 450, height: 600, image: 'board', getContext: () => ({}), getBoundingClientRect: () => ({}) };
@@ -92,6 +98,12 @@ const options = (extra: Partial<VideoExportOptions> = {}): VideoExportOptions =>
 });
 
 describe('replay video opening report', () => {
+  it('uses the highest named quality for both video and audio when uncapped', async () => {
+    await exportReplayVideo(options({ highestQuality: true, fps: 60 }));
+    expect(state.videoRates).toEqual([{ level: 'very-high' }]);
+    expect(state.audioRates).toEqual([{ level: 'very-high' }]);
+  });
+
   it.each([30, 60])('shows the report at time zero for one frame at %i fps and keeps the ending', async fps => {
     const video = await exportReplayVideo(options({ fps, quantizers: [28, 30] }));
     expect(state.files).toHaveLength(2);
