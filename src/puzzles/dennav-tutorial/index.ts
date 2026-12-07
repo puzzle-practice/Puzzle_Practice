@@ -9,7 +9,7 @@ import { copyText } from '../../core/clipboard';
 import type { PuzzleFactory } from '../../core/puzzle';
 import { NavigationGame, DEFAULT_SETTINGS, modeLabel, readSettings } from '../navigation/game';
 import { INCOMING_RADIUS } from '../navigation/drop-timing';
-import { animateAction as act, type Scene } from './animation';
+import { animateAction, type Scene } from './animation';
 import { mobileControls } from '../navigation/mobile-controls';
 import { Store } from '../../core/storage';
 import { drawTarget, targetAppearance } from '../navigation/appearance';
@@ -29,12 +29,13 @@ import { checkFinishPosition, dealFinish, finishGame, finishHint, judgeFinish, t
 import { DONKEY_CHAIN, analyseBreak, breakFrames, donkeyGame, setsOff, targetsBeforeClears, trackStars, type BreakFrame, type DonkeyAnalysis } from './donkey-practice';
 import { HoldScrub } from './hold-scrub';
 import { DrillAttempt } from './attempt';
+import { BoardTimer } from './board-timer';
 import { BAG_STARS, judgeDonkeyRing, starsDown } from './donkey-ring';
 import { dealBase, judgeBasePosition, judgeLayer2, layer2Warnings, scrambleBase, type DealtBase, type Turns } from './donkey-layers';
 import { act as playMove, settled } from './engine';
 import { dealFilled, hasRing3Target, judgeCombo, judgeFill, judgeStack, verticalColumns } from './ring3-drills';
 import { cascadeSetupGame, checkCascadeSetup, dealCascadeSetup, hasInnerWilds, type CascadeDeal } from './cascade-single';
-import { FAIL_PENALTY_S, endSession, loadModeStats, noteAttempt, noteMove, percent, recentStats, seconds, statsOf, type ModeStats, type Session, type Stats } from './practice-stats';
+import { FAIL_PENALTY_S, GRAPH_POINTS_KEPT, endSession, graphStats, loadModeStats, noteAttempt, noteMove, percent, recentStats, seconds, statsOf, type GraphHistory, type ModeStats, type Stats } from './practice-stats';
 
 const soundUrls = {
   ...import.meta.glob<string>('../navigation/sounds/*.mp3', { eager: true, query: '?url', import: 'default' }),
@@ -114,6 +115,7 @@ function moveText(action: Action, entry?: { colour: number; octant: number }): s
 export default (async ({ screen, input, panel, store, ticks }) => {
   const [images] = await Promise.all([Images.load(imageUrls), loadGameFont()]);
   const sounds = new SoundBank(soundUrls);
+  const boardTimer = new BoardTimer();
   window.addEventListener('pointerdown', unlockAudio);
   const ctx = screen.ctx;
   // The tutorial is a mode of Navigation: picking another mode goes back there with it chosen.
@@ -497,6 +499,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   }
   function resetBuildPosition(): void {
     if (!buildStart) return;
+    boardTimer.arm();
     input.drain(); // Pending keys belonged to the previous attempt.
     game = new NavigationGame(SETTINGS, buildSeed, undefined, opening());
     game.targets = buildStart.targets.map((t) => ({ ...t }));
@@ -509,6 +512,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     status = buildInstructions;
   }
   function failBuildPosition(issue: BuildIssue, p: Position): void {
+    boardTimer.finish();
     shown = p; scenes = []; afterScenes = null;
     buildStopped = true; buildFailed = true; buildNextAt = 0;
     buildSubmitPending = false;
@@ -540,6 +544,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       failBuildPosition(onBoard(builtComboIssue(judged, 1, buildOptions, strictness) ?? { message: 'Finish the three-star ring 1 plan.', cells: [] }), p); return;
     }
     shown = p; buildStopped = true; buildFailed = false; buildsSolved++;
+    boardTimer.finish();
     buildNextAt = ticks() + 1;
     marks = checked.plan.site.horizontal.map((cell) => ({ cell, colour: PLAN_WILD_OUTLINE }));
     const warnings = checked.warnings ?? [];
@@ -585,6 +590,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   }
   function resetFinish(): void {
     if (!finishDeal) return;
+    boardTimer.arm();
     input.drain();
     game = finishGame(finishDeal);
     shown = positionOf(game);
@@ -595,6 +601,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     status = finishInstructions;
   }
   function failFinish(issue: BuildIssue, p: Position): void {
+    boardTimer.finish();
     shown = p; scenes = []; afterScenes = null;
     finishStopped = true; finishFailed = true;
     marks = issue.cells.map((cell) => ({ cell, colour: PLAN_PROBLEM_OUTLINE }));
@@ -619,6 +626,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       if (result.kind === 'failed') { failFinish(result.issue, shown); return; }
       if (result.kind === 'success') {
         finishStopped = true; finishFailed = false; finishSolved++;
+        boardTimer.finish();
         finishNextAt = ticks() + 2500;
         captionText = 'Triple!'; status = `Yes! ${lesson().success} Next board…`;
         return;
@@ -667,6 +675,14 @@ export default (async ({ screen, input, panel, store, ticks }) => {
 
   // --- Practice stats (optional, Settings): per board drill and lesson, by session ---
   let showStats = store.get<boolean>('showPracticeStats', false);
+  let graphHistory: GraphHistory = store.get<GraphHistory>('graphHistory', 'sessions') === 'attempts' ? 'attempts' : 'sessions';
+  const graphCountOf = (n: number) => Number.isFinite(n) ? Math.max(1, Math.min(GRAPH_POINTS_KEPT, Math.round(n))) : 10;
+  let graphCount = graphCountOf(store.get<number>('graphCount', 10));
+  function act(g: NavigationGame, action: Action): Scene[] {
+    const list = animateAction(g, action);
+    if (g === game && action.kind === 'drop' && list.length) boardTimer.drop();
+    return list;
+  }
   /** The constellation freshly dealt practice and build boards start from: 3/2/1 (mid-game) or the game's 1/2/1 opening. */
   type StartingBoard = '321' | '121';
   let startingBoard: StartingBoard = store.get<StartingBoard>('startingBoard', '321') === '121' ? '121' : '321';
@@ -701,6 +717,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   /** Time since a board's first move (0 if it had none). */
   const since = (first: number | null | undefined) => (first ? Date.now() - first : 0);
   function recordAttempt(passed: boolean, ms = 0): void {
+    boardTimer.finish();
     const key = statsKeyFor(mode);
     if (!key) return;
     if (statsOpen && statsOpen !== key) endStats();
@@ -725,7 +742,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       return cell;
     });
   }
-  /** A small line chart, one point per session, the current session last and highlighted. */
+  /** A small line chart, with the live session highlighted when showing sessions. */
   function statsChart(title: string, values: (number | null)[], format: (v: number | null) => string, currentLast: boolean): HTMLElement {
     const box = document.createElement('div');
     box.style.cssText = 'margin-top:6px';
@@ -786,7 +803,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       if (!showStats || view.mode !== mode || !key) { view.element.replaceChildren(); continue; }
       const stats = statsFor(key);
       const current = stats.current && stats.current.attempts > 0 ? stats.current : null;
-      const recent = stats.history.slice(-10);
       const table = document.createElement('div');
       table.style.cssText = 'display:grid;grid-template-columns:auto repeat(6, auto);gap:2px 6px;font-size:11px;white-space:nowrap;margin-top:4px';
       const heads = [['', ''], ['Boards', 'Boards played'], ['Fails', 'Fail rate'], ['Avg', 'Average completion time'], ['Fastest', 'Fastest completion'], ['Slowest', 'Slowest completion'], ['Time to pass', `Expected time per pass: all pass and fail time, plus ${FAIL_PENALTY_S} s per fail, over the passes`]];
@@ -798,13 +814,13 @@ export default (async ({ screen, input, panel, store, ticks }) => {
         table.append(cell);
       }
       table.append(...statsRanges(stats).flatMap(([label, s]) => statsRow(label, s)));
-      // One point per session: the last 10 finished, then this one.
-      const sessions: Session[] = current ? [...recent, current] : recent;
-      const per = sessions.map((s) => statsOf([s]));
-      const charts = sessions.length ? [
-        statsChart('Fail rate by session', per.map((s) => s.failRate), percent, !!current),
-        statsChart('Avg completion by session', per.map((s) => s.completionMs), seconds, !!current),
-        statsChart('Time to pass by session', per.map((s) => s.totalMs), seconds, !!current),
+      const per = graphStats(stats, graphHistory, graphCount);
+      const unit = graphHistory === 'sessions' ? 'session' : 'attempt';
+      const currentLast = graphHistory === 'sessions' && !!current;
+      const charts = per.length ? [
+        statsChart(`Fail rate by ${unit}`, per.map((s) => s.failRate), percent, currentLast),
+        statsChart(`${graphHistory === 'sessions' ? 'Avg completion' : 'Completion time'} by ${unit}`, per.map((s) => s.completionMs), seconds, currentLast),
+        statsChart(`Time to pass by ${unit}`, per.map((s) => s.totalMs), seconds, currentLast),
       ] : [];
       view.element.replaceChildren(table, ...charts);
     }
@@ -839,6 +855,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
 
   /** Restore a setup drill without changing its seeded stream or judging rules. */
   function resetDrill(attempt: DrillAttempt, nextGame: NavigationGame, ring: number, position?: Position): void {
+    boardTimer.arm();
     input.drain();
     game = nextGame;
     if (position) loadBoard(game, { rings: RINGS, ...position });
@@ -1115,6 +1132,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   }
   function resetTraining(): void {
     abandonTraining();
+    boardTimer.arm();
     input.drain();
     game = trainingTriple ? afterTripleGame(trainingTriple) : trainingDeal ? cascadeSetupGame(trainingDeal) : new NavigationGame(SETTINGS, trainingSeed, undefined, (mode === 'cascade-open' || fromScratchPractice()) && opening());
     trainingInitial = positionOf(game);
@@ -1171,6 +1189,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
             return;
           }
           recordAttempt(true, Date.now() - trainingFirstMove!);
+          boardTimer.arm();
           trainingFirstMove = null; trainingMoves = 0;
         }
       } else if (fromScratchPractice() && (o.charted !== null || setsOff(o))) {
@@ -1216,6 +1235,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   function newDonkey(keepNotice = false): void {
     // A board left before it was judged counts as a fail (a passed one starts the next board itself).
     if (!keepNotice && mode === 'donkey' && game && !donkeyStopped() && moves > 0 && donkeyRetryFrom === null) recordAttempt(false, since(donkeyFirstMove));
+    boardTimer.arm();
     donkeyEnded = false;
     donkeyFirstMove = 0; donkeyRetryFrom = null;
     scrub.stop();
@@ -1557,6 +1577,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     // A mode the lesson has nothing built for falls back to its example; the lesson never changes here.
     if (!modesFor(lesson().id).some((m) => m.value === next)) next = modesFor(lesson().id)[0].value;
     endStats();
+    boardTimer.clear();
     mode = next; store.set('mode', mode);
     renderText();
     stopScenes(); donkeyBreak = null; donkeyEnded = false;
@@ -1630,7 +1651,13 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     // Deal a board from the new start in drills that deal fresh boards.
     if (mode !== 'learn' && !busy()) setMode(mode);
   }, { title: 'The constellation dealt boards start from: 3 targets in ring 1, 2 in ring 2 and 1 in ring 3, or the game’s opening 1-2-1' })
-    .toggle('Show practice stats', () => showStats, (on) => { showStats = on; store.set('showPracticeStats', on); renderStats(); }, { title: 'Fail rate and times per session for setup drills and practice' });
+    .toggle('Show practice stats', () => showStats, (on) => { showStats = on; store.set('showPracticeStats', on); renderStats(); }, { title: 'Board timer, fail rate and times for setup drills and practice' })
+    .select('Graph history', [{ value: 'sessions', label: 'Last X sessions' }, { value: 'attempts', label: 'Last X attempts' }] as { value: GraphHistory; label: string }[], () => graphHistory, (value) => {
+      graphHistory = value; store.set('graphHistory', value); renderStats();
+    }, { hidden: () => !showStats })
+    .number('Graph count (X)', () => graphCount, (value) => {
+      graphCount = graphCountOf(value); store.set('graphCount', graphCount); renderStats();
+    }, { min: 1, max: GRAPH_POINTS_KEPT, step: 1, hidden: () => !showStats });
   panel.settings.group('Debug').toggle('Debug mode', () => debugMode, (on) => {
     debugMode = on; store.set('debugMode', on); exportNotice = '';
   });
@@ -1794,6 +1821,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
 
   panel.group('About this strategy', { collapsed: true }).append(text);
 
+  panel.clock(() => showStats && playing() ? { label: 'Board time', ms: boardTimer.ms } : null);
   setMode(mode);
 
   const key = (name: string, action: string, fallback: string) => keyMatches(name, 'navigation', action, fallback);

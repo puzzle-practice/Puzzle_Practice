@@ -2061,6 +2061,42 @@ describe('Swordfight knockout messages', () => {
 describe('Navigation input during a move', () => {
   const key = (k: string): InputEvent => ({ type: 'keydown', key: k });
 
+  it('shows the optional tutorial timer and holds the result until Space on the next board', async () => {
+    let now = 1000;
+    const date = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const store = new Store('dennav-tutorial');
+    store.set('lesson', 'donkey'); store.set('mode', 'donkeyring');
+    const { panel, toggles, clocks, selections, setters } = panelHarness();
+    vi.stubGlobal('document', anyNode());
+    const canvas = { after() {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }), width: 450, height: 600, style: {} };
+    const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, key) => key === 'ctx' || key === 'canvas' ? target[key] : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./dennav-tutorial/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
+    expect(clocks()).toEqual([null]);
+    toggles.get('Settings:Practice:Show practice stats')!(true);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 0 }]);
+    instance.frame([key('space')]);
+    now += 1000; instance.frame([]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 1000 }]);
+    instance.frame([key('enter')]); // Submit the incomplete ring: the final time freezes.
+    now += 2000; instance.frame([key('r')]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 1000 }]);
+    instance.frame([key('arrowright')]);
+    now += 1000; instance.frame([]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 1000 }]);
+    instance.frame([key('space')]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 0 }]);
+    now += 500; instance.frame([]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 500 }]);
+    toggles.get('Settings:Practice:Show practice stats')!(false);
+    expect(clocks()).toEqual([null]);
+    selections.get('Settings:Practice:Graph history')!('attempts');
+    setters.get('Settings:Practice:Graph count (X)')!(25);
+    expect(store.get('graphHistory', '')).toBe('attempts');
+    expect(store.get('graphCount', 0)).toBe(25);
+    instance.dispose?.(); date.mockRestore();
+  });
+
   it.each([
     ['donkeyring', 'donkey', 'Build Ring 1', 'space'],
     ['donkeybase', 'donkey', 'Position the base', 'arrowright'],
