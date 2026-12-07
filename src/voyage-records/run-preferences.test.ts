@@ -20,7 +20,7 @@ it('keeps an ignored voyage out of records and exports, including after a parser
   const visible = withoutIgnoredRuns([corrected, next], ignored);
   expect(visible).toEqual([next]);
   expect(recordsByCrewSize(visible)[0].maxScore).toBe(next);
-  expect(exportRecords(visible, []).records.every((record) => record.value < 430)).toBe(true);
+  expect(exportRecords(visible, [], new Date('2026-11-07T12:00:00Z'), []).records.every((record) => record.value < 430)).toBe(true);
   expect(withoutIgnoredRuns([corrected, next], [])).toEqual([corrected, next]);
 });
 

@@ -1,6 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { crewSizeRows, otherCategories, screenshotsFor, sheetRecords, type SheetRecord } from './shipwide';
 import { knownRecords } from './known-records';
+
+// Exercise the table builders with fixed records, independent of future submissions.
+vi.mock('./global-records', async (original) => ({
+  ...await original<typeof import('./global-records')>(),
+  globalRecords: [
+    { voyage: 'woodhallow', ocean: 'emerald', category: 'Best score', crewSize: 8, value: 500 },
+    { voyage: 'woodhallow', ocean: 'emerald', category: 'Most dire chests', crewSize: 8, value: 100 },
+    { voyage: 'woodhallow', ocean: 'emerald', category: 'Best score', crewSize: 3, value: 200 },
+    { voyage: 'cursedIsles', ocean: 'emerald', category: 'Most cursed chests', crewSize: 7, value: 40, screenshot: 'voyage-records/screenshots/test.png' },
+    { voyage: 'woodhallow', ocean: 'emerald', category: 'Most dire chests in one DR', crewSize: 7, value: 28, pirates: ['A', 'B'], pirateScores: [16, 12] },
+    { voyage: 'woodhallow', ocean: 'emerald', category: 'Best forage score in one DR', crewSize: 7, value: 100 },
+  ],
+}));
 
 describe('shipwide records', () => {
   it('keeps every category but the den records apart, with values as text', () => {
@@ -10,7 +23,9 @@ describe('shipwide records', () => {
   });
 
   it("takes a den record's screenshots from the record itself", () => {
-    expect(screenshotsFor({ voyage: 'cursedIsles', ocean: 'emerald', crewSize: 7, kind: 'chests' })?.screenshot).toMatch(/^voyage-records\/screenshots\//);
+    expect(screenshotsFor({ voyage: 'cursedIsles', ocean: 'emerald', crewSize: 7, kind: 'chests' }))
+      .toEqual({ screenshot: 'voyage-records/screenshots/test.png' });
+    expect(screenshotsFor({ voyage: 'woodhallow', ocean: 'emerald', crewSize: 8, kind: 'score' })).toBeUndefined();
   });
 
   it('puts best score and most chests for a crew size on one row', () => {

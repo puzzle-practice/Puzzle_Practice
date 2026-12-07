@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { againstRecords, claimedRecords, exportRecords, isExcludedRun, knownRecords, standingFor, toKnownRecord, type KnownRecord } from './known-records';
+import { againstRecords, claimedRecords, exportRecords, isExcludedRun, standingFor, toKnownRecord, type KnownRecord } from './known-records';
 import { globalRecords, recordsProblems, type GlobalRecord } from './global-records';
 import type { Run } from './records';
 
@@ -40,7 +40,6 @@ describe('the records table', () => {
   });
 
   it('finds the den records among the other categories', () => {
-    expect(knownRecords.length).toBeGreaterThan(0);
     expect(toKnownRecord({ voyage: 'cursedIsles', ocean: 'emerald', category: 'Most cursed chests', crewSize: 3, value: 130, pirates: ['A'] }))
       .toEqual({ voyage: 'cursedIsles', ocean: 'emerald', crewSize: 3, kind: 'chests', value: 130, pirates: ['A'] });
     expect(toKnownRecord({ voyage: 'cursedIsles', ocean: 'emerald', category: 'Most cursed chests in one forage', crewSize: 3, value: 30 })).toBeNull();
@@ -151,7 +150,7 @@ describe('recordsMessage', () => {
       ],
     };
     expect(claimedRecords(exported)).toHaveLength(1);
-    const message = recordsMessage(exported);
+    const message = recordsMessage(exported, [record({ voyage: 'cursedIsles', crewSize: 3, kind: 'chests', value: 130 })]);
     expect(message).toContain('Hi Jice');
     expect(message).toContain('1. Cursed Isles (Emerald), 3 pirates, most cursed chests: 140 (beats 130)');
     expect(message).toContain('Crew: A, B, C\n\nData for the records:\n');
