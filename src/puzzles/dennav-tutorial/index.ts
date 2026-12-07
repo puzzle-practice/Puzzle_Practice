@@ -30,6 +30,7 @@ import { DONKEY_CHAIN, analyseBreak, breakFrames, donkeyGame, setsOff, targetsBe
 import { HoldScrub } from './hold-scrub';
 import { DrillAttempt } from './attempt';
 import { BoardTimer } from './board-timer';
+import { statsChart } from './stats-chart';
 import { BAG_STARS, judgeDonkeyRing, starsDown } from './donkey-ring';
 import { dealBase, judgeBasePosition, judgeLayer2, layer2Warnings, scrambleBase, type DealtBase, type Turns } from './donkey-layers';
 import { act as playMove, settled } from './engine';
@@ -678,6 +679,10 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   let graphHistory: GraphHistory = store.get<GraphHistory>('graphHistory', 'sessions') === 'attempts' ? 'attempts' : 'sessions';
   const graphCountOf = (n: number) => Number.isFinite(n) ? Math.max(1, Math.min(GRAPH_POINTS_KEPT, Math.round(n))) : 10;
   let graphCount = graphCountOf(store.get<number>('graphCount', 10));
+  const STATS_VIEWS = [{ value: 'table', label: 'Table' }, { value: 'fails', label: 'Fail rate' }, { value: 'completion', label: 'Completion time' }, { value: 'time', label: 'Time to pass' }] as const;
+  type StatsView = typeof STATS_VIEWS[number]['value'];
+  let statsView = store.get<StatsView>('statsView', 'table');
+  if (!STATS_VIEWS.some((v) => v.value === statsView)) statsView = 'table';
   function act(g: NavigationGame, action: Action): Scene[] {
     const list = animateAction(g, action);
     if (g === game && action.kind === 'drop' && list.length) boardTimer.drop();
@@ -733,52 +738,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     renderStats();
   }
   const statsViews: { mode: Mode; element: HTMLElement }[] = [];
-  /** A row of the table: boards, fail rate and the two average times. */
-  function statsRow(label: string, s: Stats): HTMLElement[] {
-    return [label, String(s.attempts), percent(s.failRate), seconds(s.completionMs), seconds(s.fastestMs), seconds(s.slowestMs), seconds(s.totalMs)].map((text, i) => {
-      const cell = document.createElement('span');
-      cell.textContent = text;
-      if (i) cell.style.textAlign = 'right';
-      return cell;
-    });
-  }
-  /** A small line chart, with the live session highlighted when showing sessions. */
-  function statsChart(title: string, values: (number | null)[], format: (v: number | null) => string, currentLast: boolean): HTMLElement {
-    const box = document.createElement('div');
-    box.style.cssText = 'margin-top:6px';
-    const head = document.createElement('div');
-    head.style.cssText = 'display:flex;justify-content:space-between;font-size:11px;opacity:0.85';
-    const last = values.at(-1) ?? null;
-    head.append(Object.assign(document.createElement('span'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: format(last) }));
-    const W = 220, H = 40, pad = 5;
-    const known = values.filter((v): v is number => v !== null);
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    svg.setAttribute('width', '100%'); svg.setAttribute('height', String(H));
-    svg.style.display = 'block';
-    if (known.length) {
-      const lo = Math.min(...known, 0), hi = Math.max(...known) || 1;
-      const x = (i: number) => values.length === 1 ? W / 2 : pad + (i * (W - 2 * pad)) / (values.length - 1);
-      const y = (v: number) => H - pad - ((v - lo) / (hi - lo || 1)) * (H - 2 * pad);
-      const points = values.map((v, i) => (v === null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean).join(' ');
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-      line.setAttribute('points', points); line.setAttribute('fill', 'none'); line.setAttribute('stroke', 'currentColor');
-      line.setAttribute('stroke-opacity', '0.5'); line.setAttribute('stroke-width', '1.5');
-      svg.append(line);
-      values.forEach((v, i) => {
-        if (v === null) return;
-        const current = currentLast && i === values.length - 1;
-        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        dot.setAttribute('cx', x(i).toFixed(1)); dot.setAttribute('cy', y(v).toFixed(1));
-        dot.setAttribute('r', current ? '4' : '2.5');
-        dot.setAttribute('fill', current ? '#4ad8ff' : 'currentColor');
-        if (!current) dot.setAttribute('fill-opacity', '0.7');
-        svg.append(dot);
-      });
-    }
-    box.append(head, svg);
-    return box;
-  }
   /** Practice drills always show their time to pass, even with the full stats off. */
   const practiceDrill = (m: Mode) => m === 'practise' || m === 'donkey' || m === 'cascade-practice' || m === 'aftertriple';
   const headlines: { mode: Mode; element: HTMLElement }[] = [];
@@ -803,48 +762,62 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       if (!showStats || view.mode !== mode || !key) { view.element.replaceChildren(); continue; }
       const stats = statsFor(key);
       const current = stats.current && stats.current.attempts > 0 ? stats.current : null;
-      const table = document.createElement('div');
-      table.style.cssText = 'display:grid;grid-template-columns:auto repeat(6, auto);gap:2px 6px;font-size:11px;white-space:nowrap;margin-top:4px';
-      const heads = [['', ''], ['Boards', 'Boards played'], ['Fails', 'Fail rate'], ['Avg', 'Average completion time'], ['Fastest', 'Fastest completion'], ['Slowest', 'Slowest completion'], ['Time to pass', `Expected time per pass: all pass and fail time, plus ${FAIL_PENALTY_S} s per fail, over the passes`]];
-      for (const [i, [text, title]] of heads.entries()) {
-        const cell = document.createElement('span');
-        cell.textContent = text; cell.title = title; cell.style.opacity = '0.7';
-        cell.style.whiteSpace = 'normal';
-        if (i) cell.style.textAlign = 'right';
-        table.append(cell);
+      const ranges = statsRanges(stats);
+      const table = document.createElement('table');
+      table.className = 'tutorial-stats-table';
+      const header = table.createTHead().insertRow();
+      for (const label of ['', ...ranges.map(([label]) => label)]) {
+        const cell = document.createElement('th');
+        cell.textContent = label; cell.scope = 'col'; header.append(cell);
       }
-      table.append(...statsRanges(stats).flatMap(([label, s]) => statsRow(label, s)));
+      const metrics: [string, string, (s: Stats) => string][] = [
+        ['Boards', 'Boards played', (s) => String(s.attempts)],
+        ['Fails', 'Fail rate', (s) => percent(s.failRate)],
+        ['Avg', 'Average completion time', (s) => seconds(s.completionMs)],
+        ['Fastest', 'Fastest completion', (s) => seconds(s.fastestMs)],
+        ['Slowest', 'Slowest completion', (s) => seconds(s.slowestMs)],
+        ['Time to pass', `All pass and fail time, plus ${FAIL_PENALTY_S} s per fail, over the passes`, (s) => seconds(s.totalMs)],
+      ];
+      const body = table.createTBody();
+      for (const [label, title, format] of metrics) {
+        const row = body.insertRow(), heading = document.createElement('th');
+        heading.textContent = label; heading.title = title; heading.scope = 'row'; row.append(heading);
+        for (const [, stats] of ranges) { const cell = row.insertCell(); cell.textContent = format(stats); }
+      }
+      if (statsView === 'table') { view.element.replaceChildren(table); continue; }
       const per = graphStats(stats, graphHistory, graphCount);
-      const unit = graphHistory === 'sessions' ? 'session' : 'attempt';
+      const unit = graphHistory === 'sessions' ? 'Session' : 'Attempt';
       const currentLast = graphHistory === 'sessions' && !!current;
-      const charts = per.length ? [
-        statsChart(`Fail rate by ${unit}`, per.map((s) => s.failRate), percent, currentLast),
-        statsChart(`${graphHistory === 'sessions' ? 'Avg completion' : 'Completion time'} by ${unit}`, per.map((s) => s.completionMs), seconds, currentLast),
-        statsChart(`Time to pass by ${unit}`, per.map((s) => s.totalMs), seconds, currentLast),
-      ] : [];
-      view.element.replaceChildren(table, ...charts);
+      const values = per.map((s) => statsView === 'fails' ? s.failRate : statsView === 'completion' ? s.completionMs : s.totalMs);
+      const title = statsView === 'fails' ? 'Fail rate' : statsView === 'completion' ? 'Completion time' : 'Time to pass';
+      const chart = statsChart(title, values, statsView === 'fails' ? percent : seconds, currentLast, unit);
+      view.element.replaceChildren(chart);
     }
   }
-  /** The stats table, charts and Reset stats button in a drill's panel, shown while Show practice stats is on. */
-  function addStats(group: ReturnType<typeof panel.group>, drill: Mode): void {
+  /** Stats stay outside the drill's controls so folding those controls leaves the results visible. */
+  function addStats(drill: Mode): void {
+    const statsGroup = panel.group(undefined, { hidden: () => !showStats || mode !== drill });
+    statsGroup.element.classList.add('tutorial-stats');
+    statsGroup.select('Stats', STATS_VIEWS, () => statsView, (value) => {
+      statsView = value; store.set('statsView', value); renderStats();
+    });
     const element = document.createElement('div');
     statsViews.push({ mode: drill, element });
-    group.append(element, { hidden: () => !showStats });
+    statsGroup.append(element);
     if (practiceDrill(drill)) {
       const headline = document.createElement('div');
       headline.style.cssText = 'font-size:12px;opacity:0.85;margin-top:4px';
       headlines.push({ mode: drill, element: headline });
-      group.append(headline, { hidden: () => showStats });
+      panel.group(undefined, { hidden: () => showStats || mode !== drill }).append(headline);
     }
-    group.button('Reset stats', () => {
+    statsGroup.button('Reset stats', () => {
       const key = statsKeyFor(mode);
       if (!key) return;
       if (statsOpen === key) statsOpen = null;
       saveStats(key, { current: null, history: [] });
       renderStats();
     }, { hidden: () => !showStats, title: 'Clear this drill’s stats for this lesson' });
-    group.append(rowBreak(), { hidden: () => !showStats });
-    group.button('New session', () => {
+    statsGroup.button('New session', () => {
       const key = statsKeyFor(mode);
       if (!key) return;
       statsOpen = key;
@@ -1641,7 +1614,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     }
   }
 
-  const lessonGroup = panel.group('Tutorial');
+  const lessonGroup = panel.settings.group('Tutorial');
   lessonGroup.select('Topic', TOPICS.map((l, value) => ({ value, label: `${value + 1}. ${l.title}` })), () => lessonIndex, setLesson);
   lessonGroup.select('Lesson', () => modesFor(lesson().id), () => mode, setMode);
 
@@ -1738,23 +1711,23 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     .button('Retry board', () => resetDonkeyRing())
     .button('Submit (Enter)', submitDonkeyRing, { variant: 'primary', disabled: () => ring.stopped });
   addControls(ringGroup, true);
-  addStats(ringGroup, 'donkeyring');
+  addStats('donkeyring');
   for (const [drill, title] of [['donkeybase', 'Position the base'], ['donkeylayer', 'Build layer 2']] as const) {
     const group = panel.group(title, { hidden: () => mode !== drill });
     group.button('New board', newDonkeyStage)
       .button('Retry board', () => resetDonkeyStage())
       .button('Submit (Enter)', submitDonkeyStage, { variant: 'primary', disabled: () => stage.stopped });
     addControls(group, true);
-    addStats(group, drill);
+    addStats(drill);
   }
   for (const [drill, title] of [['r3fill', 'Fill the targets'], ['r3stack', 'Stack the pair'], ['r3build', 'Build the combo']] as const) {
     const group = panel.group(title, { hidden: () => mode !== drill });
     group.button('New board', newR3).button('Retry board', () => resetR3());
     if (drill !== 'r3build') group.button('Submit (Enter)', submitR3, { variant: 'primary', disabled: () => r3.stopped });
     addControls(group, true);
-    addStats(group, drill);
+    addStats(drill);
   }
-  const donkeyGroup = panel.group('Donkey from a blank board', { hidden: () => mode !== 'donkey' });
+  const donkeyGroup = panel.group('Donkey from a blank board', { collapsed: true, hidden: () => mode !== 'donkey' });
   donkeyGroup.button(`New board (${newBoardKeyLabel()})`, newDonkey, { variant: 'primary', title: 'A fresh board, without judging this one' });
   donkeyGroup.append(rowBreak());
   donkeyGroup.button('◀ Earlier', () => (canEndEarly() ? endDonkeyEarly() : stepFrame(-1)), { disabled: () => (donkeyFrames ? frameAt === 0 : !hasBuildToEnd()), title: 'One still back (Left arrow): back through the break, then your build. While building, ends the board here as a fail.' })
@@ -1779,21 +1752,21 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   donkeyGroup.append(rowBreak());
   donkeyGroup.button('Watch it fixed', () => replayBreak(true), { disabled: () => !donkeyBreak?.analysis.fix, title: 'The same break with the fix made' })
     .button('Board before the break', showBreakBoard, { disabled: () => !donkeyBreak });
-  addStats(donkeyGroup, 'donkey');
+  addStats('donkey');
 
   for (const [drill, title] of [['cascade-open', 'Build Ring 1 and a Drop-in'], ['cascade-setup', 'Prepare a Drop-in']] as const) {
     const group = panel.group(title, { hidden: () => mode !== drill });
     group.button('New board', newTraining).button('Retry board', resetTraining)
       .button('Submit (Enter)', submitTraining, { variant: 'primary', disabled: () => trainingStopped || trainingSubmitPending });
     addControls(group, true, drill);
-    addStats(group, drill);
+    addStats(drill);
   }
   for (const drill of ['cascade-practice', 'practise', 'aftertriple'] as const) {
     const group = panel.group('Practice', { hidden: () => mode !== drill || !isTraining() });
     group.button(`New board (${newBoardKeyLabel()})`, newTraining)
       .button('Retry board', resetTraining);
     addControls(group, true, `${drill}-continuous`, false);
-    addStats(group, drill);
+    addStats(drill);
   }
 
   const debug = panel.group(undefined, { hidden: () => !debugMode });

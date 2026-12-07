@@ -2431,6 +2431,21 @@ a {
 .tutorial-text { font-size: 0.92rem; line-height: 1.45; color: var(--text); }
 .tutorial-text p { margin: 0 0 0.6em; }
 .tutorial-text .tutorial-heading { margin-top: 0.8em; font-weight: 600; }
+
+.tutorial-stats { min-width: 0; }
+.panel:has(.tutorial-stats) .panel-clock { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding-block: 10px; }
+.panel:has(.tutorial-stats) .panel-clock-time { font-size: 1.5rem; }
+.panel:has(.tutorial-stats) .panel-clock-best:empty { display: none; }
+.tutorial-stats-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.tutorial-stats-table th, .tutorial-stats-table td { padding: 4px 2px; text-align: right; overflow-wrap: anywhere; border-bottom: 1px solid var(--border); }
+.tutorial-stats-table th { color: var(--muted); font-weight: 500; line-height: 1.25; }
+.tutorial-stats-table th:first-child { width: 24%; text-align: left; }
+.tutorial-stats-chart { position: relative; min-width: 0; font-size: 11px; }
+.tutorial-stats-chart-heading { display: flex; justify-content: space-between; gap: 8px; }
+.tutorial-stats-chart svg { display: block; width: 100%; height: 110px; margin-top: 6px; }
+.tutorial-stats-chart svg:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.tutorial-stats-chart-range { color: var(--muted); text-align: center; }
+.tutorial-stats-tooltip { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); max-width: 100%; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface-2); pointer-events: none; white-space: nowrap; }
 .tutorial-text ul { margin: 0; padding-left: 1.2em; }
 .tutorial-text li { margin-bottom: 0.3em; }
 

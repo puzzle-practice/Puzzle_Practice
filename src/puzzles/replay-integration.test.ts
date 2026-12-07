@@ -2257,9 +2257,9 @@ describe('Navigation input during a move', () => {
     expect(stats().current).toMatchObject({ attempts: 4, fails: 3 });
     expect(createGame).toHaveBeenCalledTimes(4);
     // 4.5 still starts blank, using the existing from-scratch flow.
-    if (mode === 'cascade-practice') selections.get('Play:Tutorial:Topic')!(3);
+    if (mode === 'cascade-practice') selections.get('Settings:Tutorial:Topic')!(3);
     const position = vi.spyOn(await import('./dennav-tutorial/engine'), 'positionOf');
-    selections.get('Play:Tutorial:Lesson')!('practise');
+    selections.get('Settings:Tutorial:Lesson')!('practise');
     instance.frame([]);
     expect(position.mock.results.at(-1)!.value.cells.every((c: number) => c === -1)).toBe(true);
     position.mockRestore(); createGame.mockRestore();
