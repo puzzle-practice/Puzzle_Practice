@@ -6,7 +6,8 @@ import { DEFAULT_NAME, loadProfile, saveProfile, sanitizeName, setReplayPirate }
 import { cutoffsFor, cutoffWords, LEARNING, moodFor, performanceWord, rate, rateOn, type RatingScale } from './ratings';
 import { decodeReport, encodeReport, makeReport, readReport, showsDutyReport, SPACE } from './report';
 import { stackRows } from './view';
-import { recentAverages, sessionAverages } from './desk';
+import { dutyDesk, recentAverages, sessionAverages } from './desk';
+import type { Panel } from '../panel';
 import type { GameRecord } from '../storage';
 
 function fakeStorage() {
@@ -30,10 +31,8 @@ afterEach(() => {
 describe('duty ratings', () => {
   const scale: RatingScale = { id: 'test', label: 'Points', cutoffs: [1, 2, 3, 4, 5] };
 
-  it('uses the game words, Gauntlet words for speed and Learning for practice', () => {
-    expect(performanceWord(0)).toBe('Booched');
-    expect(performanceWord(5)).toBe('Incredible');
-    expect(performanceWord(LEARNING)).toBe('Learning');
+  it('hides duty estimates and keeps Gauntlet words for speed', () => {
+    expect([0, 1, 2, 3, 4, 5, LEARNING].map(performanceWord)).toEqual(Array(7).fill(''));
     expect(performanceWord(12)).toBe('Frenetic');
     expect(cutoffWords(scale)).toEqual(['Poor', 'Fine', 'Good', 'Excellent', 'Incredible']);
     expect(cutoffWords({ ...scale, gauntlet: true })).toEqual(['Lethargic', 'Steady', 'Brisk', 'Swift', 'Frenetic']);
@@ -49,18 +48,20 @@ describe('duty ratings', () => {
     expect(rate(5, scale.cutoffs, true)).toBe(12);
   });
 
-  it('gives each rating the face the game gives it', () => {
-    expect([0, 1, 2, 3, 4, 5, 6].map(moodFor)).toEqual(['really_sad', 'sad', 'normal', 'happy', 'really_happy', 'really_happy', 'normal']);
+  it('keeps hidden duty estimates neutral and gives speed ratings their game faces', () => {
+    expect([0, 1, 2, 3, 4, 5, 6].map(moodFor)).toEqual(Array(7).fill('normal'));
     expect([7, 12].map(moodFor)).toEqual(['really_sad', 'really_happy']);
   });
 
   it("ignores previously saved custom cut-offs", () => {
     const store = new Store('forage');
+    const speedScale = { ...scale, gauntlet: true };
     expect(cutoffsFor(store, scale)).toEqual([1, 2, 3, 4, 5]);
     store.set('ratingCutoffs:test', [10, 20, 30, 40, 50]);
-    expect(rateOn(store, scale, 25)).toBe(5);
+    expect(rateOn(store, speedScale, 25)).toBe(12);
     store.set('ratingCutoffs:test', [1, 'x']);
-    expect(rateOn(store, scale, 25)).toBe(5);
+    expect(rateOn(store, speedScale, 25)).toBe(12);
+    expect(rateOn(store, scale, 25)).toBe(LEARNING);
     expect(rateOn(store, null, 25)).toBe(LEARNING);
     expect(rateOn(store, scale, null)).toBe(LEARNING);
   });
@@ -172,7 +173,7 @@ describe('extended ratings', () => {
     prefs.set('extraRatings', false);
     expect(rateOn(new Store('forage'), scale, 40)).toBe(12);
     expect(performanceWord(17)).toBe('Frenetic');
-    expect(performanceWord(5)).toBe('Incredible');
+    expect(performanceWord(5)).toBe('');
     const games = [12, 17].map((performance, at) => ({ at, score: 40, duty: encodeReport(makeReport({
       puzzle: 'forage', station: 'Foraging', performance, score: { label: 'Score', value: '40' },
     })) }));
@@ -237,6 +238,17 @@ describe('face colours', () => {
 });
 
 describe('session averages', () => {
+  it('omits old duty estimates from history fields and averages, while preserving scores and reports', () => {
+    const desk = dutyDesk({} as Panel, new Store('distilling'), 'distilling', 'Distilling', []);
+    const report = makeReport({ puzzle: 'distilling', station: 'Distilling', performance: 5, score: { label: 'Score', value: '10' } });
+    expect(desk.fields(report)).toEqual({ duty: encodeReport(report) });
+    const games = [{ at: 0, score: 10, rating: 'Incredible', duty: encodeReport(report) }];
+    expect(sessionAverages(games)).toEqual([['Sessions', '1'], ['Average score', '10'], ['Best score', '10']]);
+    const speed = makeReport({ ...report, performance: 10 });
+    expect(desk.fields(speed).rating).toBe('Brisk');
+    expect(sessionAverages([...games, { at: 1, score: 10, duty: encodeReport(speed) }])).toContainEqual(['Average rating', 'Brisk']);
+  });
+
   it('averages the score and each cleared kind independently', () => {
     const games = [2, 6].map((count, at) => ({ at, score: count, duty: encodeReport(makeReport({
       puzzle: 'forage', station: 'Foraging', performance: 12, score: { label: 'Score', value: String(count) },
