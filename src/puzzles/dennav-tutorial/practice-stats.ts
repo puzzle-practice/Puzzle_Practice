@@ -60,6 +60,8 @@ export interface Attempt {
   /** Failures since the previous success, stored without booch time so it can be recalculated. */
   precedingFails?: number;
   precedingFailMs?: number;
+  /** A legacy grouped failure has a known outcome but no individual duration. */
+  unknownDuration?: boolean;
 }
 export interface ModeStats {
   current: Session | null;
@@ -133,10 +135,33 @@ function attemptSession({ passed, ms, count: failures = 1 }: Attempt): Session {
   };
 }
 
-/** Migrate only the exact tail: grouped historical failures have no individual durations. */
+/** Recover the full attempt timeline, leaving unknown individual failure durations unplotted. */
+function graphFromRecent(recent: Attempt[]): Attempt[] {
+  let samples: Attempt[] = [];
+  let precedingFailMs = 0, precedingFails = 0;
+  for (const a of recent) {
+    if (a.passed) {
+      samples.push({ ...a, precedingFailMs, precedingFails });
+      precedingFailMs = 0; precedingFails = 0;
+    } else {
+      const count = a.count ?? 1;
+      precedingFailMs += a.ms; precedingFails += count;
+      if (count === 1) samples.push({ ...a });
+      else samples.push(...Array.from({ length: Math.min(count, GRAPH_POINTS_KEPT) }, () => ({ passed: false, ms: 0, unknownDuration: true })));
+    }
+    samples = samples.slice(-GRAPH_POINTS_KEPT);
+  }
+  return samples;
+}
+
+/** Saved exact samples take precedence over the reconstructed history at the same positions. */
 function graphAttemptsOf(stats: ModeStats): Attempt[] {
+  const recovered = graphFromRecent(stats.recent ?? []);
   if (Array.isArray(stats.graphAttempts)) {
-    const samples = stats.graphAttempts.slice(-GRAPH_POINTS_KEPT);
+    const saved = stats.graphAttempts.slice(-GRAPH_POINTS_KEPT);
+    // Earlier migrations discarded everything before the last grouped failure, including
+    // successful solves whose durations were still known. Restore that missing prefix.
+    const samples = [...recovered.slice(0, Math.max(0, recovered.length - saved.length)), ...saved];
     // Both histories end at the same attempt. Align their tails to recover failures even when
     // the graph's first success followed a failure run longer than the graph history itself.
     const failCounts = new Map<number, number>();
@@ -158,16 +183,7 @@ function graphAttemptsOf(stats: ModeStats): Attempt[] {
       return { ...sample, precedingFails: fails, precedingFailMs: Math.max(0, timeToPassMs - a.ms - fails * LEGACY_FAIL_PENALTY_MS) };
     });
   }
-  const recent = stats.recent ?? [];
-  let lastGrouped = recent.length - 1;
-  while (lastGrouped >= 0 && (recent[lastGrouped].count ?? 1) <= 1) lastGrouped--;
-  let precedingFailMs = 0, precedingFails = 0;
-  return recent.map((a) => {
-    if (!a.passed) { precedingFailMs += a.ms; precedingFails += a.count ?? 1; return { ...a }; }
-    const point = { ...a, precedingFailMs, precedingFails };
-    precedingFailMs = 0; precedingFails = 0;
-    return point;
-  }).slice(lastGrouped + 1).slice(-GRAPH_POINTS_KEPT);
+  return recovered;
 }
 
 /** One point per session or attempt, limited to the requested history including the live session. */
@@ -179,6 +195,7 @@ export function graphStats(stats: ModeStats, history: GraphHistory, count: numbe
   }
   return graphAttemptsOf(stats).map((a) => {
     const point = statsOf([attemptSession(a)]);
+    if (a.unknownDuration) point.failAvgMs = null;
     if (a.passed) point.totalMs = a.precedingFails !== undefined && a.precedingFailMs !== undefined
       ? a.ms + a.precedingFailMs + a.precedingFails * FAIL_PENALTY_MS : null;
     return point;
