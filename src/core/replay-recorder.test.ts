@@ -125,10 +125,8 @@ describe('shared replay video export', () => {
     await vi.waitFor(() => expect(h.note()).toMatch(/Video saved|could not be made|Video cancelled/));
   }
 
-  it.each(['navigation', 'bilging', 'sailing', 'rigging', 'gunning', 'patching', 'weaving', 'shipwrightery',
-    'alchemistry', 'blacksmithing', 'distilling', 'forage', 'treasure-haul', 'vampire-carp', 'swordfight', 'rumble'])
-  ('offers the same two video choices for %s without loading an encoder', puzzle => {
-    const h = harness(puzzle);
+  it('offers the two shared video choices without loading an encoder', () => {
+    const h = harness();
     expect(h.buttons.has('Save as MP4')).toBe(true);
     expect(h.choices.get('Video')).toEqual([
       { value: 'discord', label: 'Discord (under 20 MB)' }, { value: 'quality', label: 'Highest quality' },

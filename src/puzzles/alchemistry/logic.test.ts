@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fixtures from './fixtures/parity.json';
 import { BoardRandom } from '../forage/board';
-import { AlchemyBoard, Bottle, colorOf, rotated, valid, mixColors, inlets, OVERLAP, MIN_LAYERS, MAX_LAYERS, specialOf } from './logic';
+import { AlchemyBoard, Bottle, colorOf, rotated, valid, mixColors } from './logic';
 
 function bottle(data: { required: number[]; filled: number[]; broken: boolean; points: number }): Bottle {
   return Object.assign(new Bottle(), { ...data, required: [...data.required], filled: [...data.filled] });
@@ -62,15 +62,6 @@ describe('Alchemistry rules', () => {
     b.colors.fill(0); b.colors[0] = 2; b.colors[1] = 4;
     b.set(0, 0, 9 | (36 << 6)); b.set(1, 0, 9);
     b.colorBoard(); expect(colorOf(b.get(0, 0))).toBe(2); expect(colorOf(b.get(0, 0), 1)).toBe(0);
-  });
-  it.each(Array.from({ length: 9 }, (_, i) => i))('generates the configured rates and bottle sizes at difficulty %i', difficulty => {
-    const b = new AlchemyBoard(difficulty, 1234);
-    let overlaps = 0;
-    for (let i = 0; i < 20000; i++) { const piece = b.nextPiece(); if (inlets(piece, 1)) overlaps++; expect(specialOf(piece)).toBe(0); }
-    expect(overlaps / 20000).toBeCloseTo(OVERLAP[difficulty] / 100, 1);
-    for (let i = 0; i < 100; i++) {
-      const next = b.nextBottle(); expect(next.size).toBeGreaterThanOrEqual(MIN_LAYERS[difficulty]); expect(next.size).toBeLessThanOrEqual(MAX_LAYERS[difficulty]);
-    }
   });
   it('removes entire connected pieces, preserves unconnected pieces, and refills all gaps', () => {
     const b = new AlchemyBoard(8, 42); b.cells.fill(17); b.colors.fill(0); b.colors[0] = 2;

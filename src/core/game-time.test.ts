@@ -12,16 +12,6 @@ describe('GameTime', () => {
     return { time, sim, steps, frame, wait: (ms: number) => { real += ms; }, setVirtual: (on: boolean) => { virtual = on; } };
   };
 
-  it('leaves hidden time out, so return does not fast-forward', () => {
-    const { time, sim, steps, frame, wait } = setup();
-    wait(1000); frame();
-    time.hide(); wait(60_000); time.show();
-    steps.length = 0;
-    wait(20); frame();
-    expect(steps).toHaveLength(1);
-    expect(sim.time).toBeLessThan(1100);
-  });
-
   it('does not let frames that run while hidden move the game on, so input goes through on return', () => {
     const { time, sim, steps, frame, wait } = setup();
     wait(1000); frame();
@@ -89,6 +79,7 @@ describe('GameTime', () => {
     steps.length = 0; frame();
     expect(steps).toHaveLength(1);
     expect(sim.time).toBeGreaterThan(1000);
+    expect(sim.time).toBeLessThan(1100);
   });
 
   it('never cuts a video export short', () => {

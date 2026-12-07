@@ -21,9 +21,11 @@ function helperBody(source: string, name: string): string | null {
 describe('steady buttons', () => {
   for (const [file, source] of Object.entries(sources)) {
     if (file.endsWith('.test.ts')) continue;
+    const checks = [...source.matchAll(/disabled:\s*\([^)]*\)\s*=>\s*([^}]*)/g)];
+    if (!checks.length) continue;
     it(`${file}: no disabled check depends on a move playing`, () => {
       const offenders: string[] = [];
-      for (const m of source.matchAll(/disabled:\s*\([^)]*\)\s*=>\s*([^}]*)/g)) {
+      for (const m of checks) {
         const check = m[1];
         if (MOVING.test(check)) { offenders.push(check.trim()); continue; }
         for (const call of check.matchAll(/([A-Za-z_]\w*)\(/g)) {
