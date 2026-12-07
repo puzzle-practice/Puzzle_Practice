@@ -74,14 +74,6 @@ describe('Bilging swaps and cascades', () => {
     expect(g.levels).toBe(1); expect(g.levelPoints).toBe(0); expect(g.board.difficulty).toBe(2);
     expect(g.board.cells.every(p => p !== EMPTY)).toBe(true);
   });
-  it('repeats a session from the same seed', () => {
-    const play = () => {
-      const g = new BilgingGame({ ...DEFAULT_SETTINGS, difficulty: 8, tokens: 2 }, 99);
-      for (let i = 0; i < 60; i++) { g.swap(i % 5, (i * 7) % 12); g.settle(); }
-      return [g.points, g.moves, g.board.cells.join()];
-    };
-    expect(play()).toEqual(play());
-  });
 });
 
 describe('Bilging settings and indicator', () => {

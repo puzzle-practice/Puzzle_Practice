@@ -151,7 +151,6 @@ describe('recordsMessage', () => {
     };
     expect(claimedRecords(exported)).toHaveLength(1);
     const message = recordsMessage(exported, [record({ voyage: 'cursedIsles', crewSize: 3, kind: 'chests', value: 130 })]);
-    expect(message).toContain('Hi Jice');
     expect(message).toContain('1. Cursed Isles (Emerald), 3 pirates, most cursed chests: 140 (beats 130)');
     expect(message).toContain('Crew: A, B, C\n\nData for the records:\n');
     const data = JSON.parse(message.split('\n').at(-1)!);

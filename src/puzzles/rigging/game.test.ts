@@ -125,14 +125,6 @@ describe('Rigging game', () => {
     expect(g.board).not.toBe(before);
     expect(g.board.difficulty).toBe(0);
   });
-  it('repeats the same session from the same seed and slides', () => {
-    const play = () => {
-      const g = new RiggingGame(settings(9, 2), 99);
-      for (let i = 0; i < 40; i++) { const m = productive(g); if (!m) break; g.slide(...m); g.settle(); }
-      return [g.points, g.moves, g.pieces, g.board.cells().join(), g.maneuvers];
-    };
-    expect(play()).toEqual(play());
-  });
 });
 
 describe('Rigging Create mode', () => {

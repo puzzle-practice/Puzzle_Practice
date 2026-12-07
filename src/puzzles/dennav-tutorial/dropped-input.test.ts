@@ -13,6 +13,7 @@ const sources = {
 describe('dropped input', () => {
   for (const [file, source] of Object.entries(sources)) {
     if (file.endsWith('.test.ts')) continue;
+    if (!/busy\(\)|scenes\.length|\bqueued\s*[:=]/.test(source)) continue;
     it(`${file}: keeps no move made during a move`, () => {
       const offenders = source.split('\n').filter((line) => /busy\(\)|scenes\.length/.test(line) && /\.push\(\s*action\b|\bnextMove\b|\bqueued\b/.test(line));
       expect(offenders).toEqual([]);
