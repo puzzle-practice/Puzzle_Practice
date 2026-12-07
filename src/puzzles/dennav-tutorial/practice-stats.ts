@@ -2,12 +2,11 @@
 // An attempt is one board. A session is one stint in a mode: it ends on leaving the mode, on a reload
 // (the open session is kept in the store and closed on the next load), or after 30 minutes without a move.
 
-/**
- * Reset time added for each fail, in seconds. A fail usually comes well up the board, so this assumes
- * half the 9 s booch time on average: a starting estimate.
- */
-export const FAIL_PENALTY_S = 4.5;
+/** Booch time added for each failed attempt, in addition to the time spent on it. */
+export const FAIL_PENALTY_S = 10;
 const FAIL_PENALTY_MS = FAIL_PENALTY_S * 1000;
+/** Earlier graph samples cached totals using the old 4.5 s estimate. */
+const LEGACY_FAIL_PENALTY_MS = 4500;
 /** A session ends after this long without a move. */
 export const SESSION_IDLE_MS = 30 * 60 * 1000;
 /** Finished sessions kept per mode. */
@@ -56,8 +55,11 @@ export interface Attempt {
   ms: number;
   /** Number of failures in a compacted run; absent means one attempt. */
   count?: number;
-  /** Time including preceding failures and their reset penalties, on an exact graph sample. */
+  /** Legacy cached total, retained only to migrate old graph samples. */
   timeToPassMs?: number;
+  /** Failures since the previous success, stored without booch time so it can be recalculated. */
+  precedingFails?: number;
+  precedingFailMs?: number;
 }
 export interface ModeStats {
   current: Session | null;
@@ -133,16 +135,37 @@ function attemptSession({ passed, ms, count: failures = 1 }: Attempt): Session {
 
 /** Migrate only the exact tail: grouped historical failures have no individual durations. */
 function graphAttemptsOf(stats: ModeStats): Attempt[] {
-  if (Array.isArray(stats.graphAttempts)) return stats.graphAttempts.slice(-GRAPH_POINTS_KEPT);
+  if (Array.isArray(stats.graphAttempts)) {
+    const samples = stats.graphAttempts.slice(-GRAPH_POINTS_KEPT);
+    // Both histories end at the same attempt. Align their tails to recover failures even when
+    // the graph's first success followed a failure run longer than the graph history itself.
+    const failCounts = new Map<number, number>();
+    const recent = keepRecent(stats.recent ?? []);
+    let at = samples.length - 1;
+    for (let i = recent.length - 1; i >= 0 && at >= 0; i--) {
+      const a = recent[i];
+      if (a.passed) {
+        failCounts.set(at--, recent[i - 1] && !recent[i - 1].passed ? recent[i - 1].count ?? 1 : 0);
+      } else at -= a.count ?? 1;
+    }
+    let precedingFails = 0, sawPass = false;
+    return samples.map((a, i) => {
+      if (!a.passed) { precedingFails += a.count ?? 1; return { ...a }; }
+      const fails = failCounts.get(i) ?? (sawPass ? precedingFails : a.timeToPassMs === a.ms ? 0 : undefined);
+      precedingFails = 0; sawPass = true;
+      if (a.precedingFails !== undefined || a.timeToPassMs === undefined || fails === undefined) return { ...a };
+      const { timeToPassMs, ...sample } = a;
+      return { ...sample, precedingFails: fails, precedingFailMs: Math.max(0, timeToPassMs - a.ms - fails * LEGACY_FAIL_PENALTY_MS) };
+    });
+  }
   const recent = stats.recent ?? [];
   let lastGrouped = recent.length - 1;
   while (lastGrouped >= 0 && (recent[lastGrouped].count ?? 1) <= 1) lastGrouped--;
-  let timeToPass = 0;
+  let precedingFailMs = 0, precedingFails = 0;
   return recent.map((a) => {
-    timeToPass += a.ms + (a.passed ? 0 : (a.count ?? 1) * FAIL_PENALTY_MS);
-    if (!a.passed) return { ...a };
-    const point = { ...a, timeToPassMs: timeToPass };
-    timeToPass = 0;
+    if (!a.passed) { precedingFailMs += a.ms; precedingFails += a.count ?? 1; return { ...a }; }
+    const point = { ...a, precedingFailMs, precedingFails };
+    precedingFailMs = 0; precedingFails = 0;
     return point;
   }).slice(lastGrouped + 1).slice(-GRAPH_POINTS_KEPT);
 }
@@ -156,7 +179,8 @@ export function graphStats(stats: ModeStats, history: GraphHistory, count: numbe
   }
   return graphAttemptsOf(stats).map((a) => {
     const point = statsOf([attemptSession(a)]);
-    if (a.passed) point.totalMs = a.timeToPassMs ?? a.ms;
+    if (a.passed) point.totalMs = a.precedingFails !== undefined && a.precedingFailMs !== undefined
+      ? a.ms + a.precedingFailMs + a.precedingFails * FAIL_PENALTY_MS : null;
     return point;
   }).slice(-limit);
 }
@@ -193,10 +217,10 @@ export function noteAttempt(stats: ModeStats, now: number, passed: boolean, ms =
   const s = next.current!;
   const sample: Attempt = { passed, ms };
   if (passed) {
-    sample.timeToPassMs = ms;
+    sample.precedingFails = 0; sample.precedingFailMs = 0;
     for (const a of [...(next.recent ?? [])].reverse()) {
       if (a.passed) break;
-      sample.timeToPassMs += a.ms + (a.count ?? 1) * FAIL_PENALTY_MS;
+      sample.precedingFails += a.count ?? 1; sample.precedingFailMs += a.ms;
     }
   }
   return { ...next, graphAttempts: [...graphAttemptsOf(next), sample].slice(-GRAPH_POINTS_KEPT), recent: keepRecent([...(next.recent ?? []), { passed, ms }]), current: { ...s, last: now, attempts: s.attempts + 1, fails: s.fails + (passed ? 0 : 1), passes: s.passes + (passed ? 1 : 0), passMs: s.passMs + (passed ? ms : 0),

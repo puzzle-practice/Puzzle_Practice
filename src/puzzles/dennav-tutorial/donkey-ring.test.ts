@@ -104,7 +104,7 @@ describe('practice stats', () => {
     expect(s.current!.attempts).toBe(5);
     expect(recentStats(s, 10)).toMatchObject({
       attempts: 16, fails: 6, failRate: 0.375, completionMs: 82500, failAvgMs: 82500,
-      fastestMs: 76000, slowestMs: 89000, totalMs: 134700,
+      fastestMs: 76000, slowestMs: 89000, totalMs: 138000,
     });
     expect(recentStats(s, 50)).toMatchObject({ attempts: 76, fails: 26, fastestMs: 16000, slowestMs: 89000 });
     expect(s.recent!.filter((attempt) => attempt.passed)).toHaveLength(50);
@@ -118,13 +118,13 @@ describe('practice stats', () => {
       s = noteAttempt(s, i * 3 + 1, true, 10000);
       s = noteAttempt(s, i * 3 + 2, true, 10000);
     }
-    expect(recentStats(s, 10)).toMatchObject({ attempts: 15, fails: 5, failRate: 1 / 3, completionMs: 10000, totalMs: 13250 });
+    expect(recentStats(s, 10)).toMatchObject({ attempts: 15, fails: 5, failRate: 1 / 3, completionMs: 10000, totalMs: 16000 });
     // Failures since the latest success count immediately, without dropping a success.
     s = noteAttempt(s, 15, false, 5000);
-    expect(recentStats(s, 10)).toMatchObject({ attempts: 16, fails: 6, totalMs: 14200 });
+    expect(recentStats(s, 10)).toMatchObject({ attempts: 16, fails: 6, totalMs: 17500 });
     // The next success moves the boundary past the oldest success and its preceding failures.
     s = noteAttempt(s, 16, true, 12000);
-    expect(recentStats(s, 10)).toMatchObject({ attempts: 15, fails: 5, totalMs: 13750 });
+    expect(recentStats(s, 10)).toMatchObject({ attempts: 15, fails: 5, totalMs: 16500 });
   });
 
   it('retains every failure in a success window while keeping storage bounded', () => {
@@ -134,7 +134,7 @@ describe('practice stats', () => {
     expect(s.recent).toHaveLength(51);
     expect(s.recent![0]).toEqual({ passed: false, ms: 2000000, count: 1000 });
     const reloaded = loadModeStats(JSON.parse(JSON.stringify(s)));
-    expect(recentStats(reloaded, 50)).toMatchObject({ attempts: 1050, fails: 1000, completionMs: 6000, failAvgMs: 2000, totalMs: 136000 });
+    expect(recentStats(reloaded, 50)).toMatchObject({ attempts: 1050, fails: 1000, completionMs: 6000, failAvgMs: 2000, totalMs: 246000 });
     // Once the success after that failure run leaves the window, the failures leave with it.
     const next = noteAttempt(reloaded, 1051, true, 7000);
     expect(recentStats(next, 50)).toMatchObject({ attempts: 50, fails: 0 });
@@ -147,7 +147,7 @@ describe('practice stats', () => {
     s = noteAttempt(s, SESSION_IDLE_MS + 2, false, 4000);
     s = loadModeStats(JSON.parse(JSON.stringify(endSession(s))));
     s = noteMove(s, 2 * SESSION_IDLE_MS);
-    expect(recentStats(s, 10)).toMatchObject({ attempts: 2, fails: 1, completionMs: 12000, totalMs: 20500 });
+    expect(recentStats(s, 10)).toMatchObject({ attempts: 2, fails: 1, completionMs: 12000, totalMs: 26000 });
     expect(s.history.map((session) => session.attempts)).toEqual([1, 1]);
   });
 
@@ -192,7 +192,7 @@ describe('practice stats', () => {
     for (let i = 0; i < 4; i++) s = noteAttempt(s, i, false, 10000);
     s = noteAttempt(s, 10, true, 60000);
     // 1m + 4 × 10 s + 4 × 4.5 s = 118 s.
-    expect(statsOf([s.current!])).toMatchObject({ failRate: 0.8, completionMs: 60000, failAvgMs: 10000, totalMs: 118000 });
+    expect(statsOf([s.current!])).toMatchObject({ failRate: 0.8, completionMs: 60000, failAvgMs: 10000, totalMs: 140000 });
   });
 
   it('adds up the times across sessions', () => {
@@ -202,14 +202,14 @@ describe('practice stats', () => {
     for (let i = 0; i < 20; i++) s = noteAttempt(s, 100 + i, false, 8000);
     const stats = statsOf([...s.history, s.current!]);
     expect(stats.failRate).toBe(20 / 24);
-    expect(stats.totalMs).toBe((160000 + 160000 + 20 * 4500) / 4);
+    expect(stats.totalMs).toBe((160000 + 160000 + 20 * 10000) / 4);
   });
 
   it('leaves sessions saved before fail times were kept out of the time per pass', () => {
     const old = { start: 0, last: 0, attempts: 3, fails: 2, passes: 1, passMs: 30000 };
     expect(statsOf([old])).toMatchObject({ completionMs: 30000, failAvgMs: null, totalMs: null });
     const now = noteAttempt(noteAttempt(empty, 0, false, 5000), 1, true, 20000).current!;
-    expect(statsOf([old, now])).toMatchObject({ completionMs: 25000, failAvgMs: 5000, totalMs: 20000 + 5000 + 4500 });
+    expect(statsOf([old, now])).toMatchObject({ completionMs: 25000, failAvgMs: 5000, totalMs: 20000 + 5000 + 10000 });
   });
 
   it('matches the completion average when there are no failures', () => {
