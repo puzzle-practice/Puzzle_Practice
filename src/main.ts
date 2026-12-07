@@ -3,6 +3,7 @@
 import './style.css';
 import { runPuzzle, type RunningPuzzle } from './core/host';
 import { puzzles } from './core/registry';
+import { clearLoadRecovery, reloadUpdatedPage } from './core/load-recovery';
 import { setNoIndex, showVoyageRecords } from './voyage-records/page';
 import { showShipwideRecords } from './voyage-records/shipwide-page';
 import { showDnavPlanner } from './dnav-planner/page';
@@ -25,6 +26,7 @@ import type { SavedDataCategory } from './core/storage';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 let running: RunningPuzzle | null = null;
+let loading: AbortController | null = null;
 let navigation = 0;
 let unsubscribeBackupStatus = () => {};
 
@@ -184,6 +186,9 @@ async function showPuzzle(id: string): Promise<void> {
     return;
   }
   const ticket = ++navigation;
+  loading?.abort();
+  const controller = new AbortController();
+  loading = controller;
   const { meta } = entry;
   document.title = `${meta.title} · Puzzle Practice`;
   const canvas = el('canvas', { className: 'game', tabIndex: 0 });
@@ -207,22 +212,34 @@ async function showPuzzle(id: string): Promise<void> {
   );
   try {
     const factory = await entry.load();
-    const started = await runPuzzle(canvas, panel, id, meta, factory);
+    if (ticket !== navigation) return;
+    const started = await runPuzzle(canvas, panel, id, meta, factory, controller.signal);
     if (ticket !== navigation) {
       started.stop();
       return;
     }
     running = started;
+    clearLoadRecovery();
     status.remove();
     canvas.focus();
   } catch (error) {
-    console.error(error);
-    if (ticket === navigation) status.textContent = 'This puzzle failed to load. Try reloading the page.';
+    if (ticket !== navigation) return;
+    if (await reloadUpdatedPage(controller.signal)) return;
+    if (ticket !== navigation) return;
+    console.error(`Failed to load puzzle ${id}`, error);
+    status.replaceChildren(
+      'This puzzle could not load. ',
+      el('button', { type: 'button', className: 'panel-button', textContent: 'Retry', onclick: () => void showPuzzle(id) }),
+    );
+  } finally {
+    if (loading === controller) loading = null;
   }
 }
 
 function route(): void {
   unsubscribeBackupStatus();
+  loading?.abort();
+  loading = null;
   running?.stop();
   running = null;
   navigation++;
