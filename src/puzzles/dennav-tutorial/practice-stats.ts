@@ -14,6 +14,9 @@ export const SESSION_IDLE_MS = 30 * 60 * 1000;
 export const SESSIONS_KEPT = 60;
 /** Successes kept for rolling stats, together with their failed attempts. */
 export const SUCCESSES_KEPT = 50;
+/** Individual graph samples, kept separately from compacted rolling success stats. */
+export const GRAPH_POINTS_KEPT = 60;
+export type GraphHistory = 'sessions' | 'attempts';
 
 export interface Session {
   start: number;
@@ -53,12 +56,16 @@ export interface Attempt {
   ms: number;
   /** Number of failures in a compacted run; absent means one attempt. */
   count?: number;
+  /** Time including preceding failures and their reset penalties, on an exact graph sample. */
+  timeToPassMs?: number;
 }
 export interface ModeStats {
   current: Session | null;
   history: Session[];
   /** Absent in older saves, which only recorded session totals. */
   recent?: Attempt[];
+  /** Exact individual attempts, oldest first. Older saves may only have compacted `recent` data. */
+  graphAttempts?: Attempt[];
 }
 
 export const newSession = (now: number): Session => ({ start: now, last: now, attempts: 0, fails: 0, passes: 0, passMs: 0, failMs: 0, fastestMs: null, slowestMs: null });
@@ -113,11 +120,45 @@ function keepRecent(attempts: Attempt[]): Attempt[] {
 
 /** The last `count` successes, including failures leading up to them and since the latest success. */
 export function recentStats(stats: ModeStats, count: number): Stats {
-  return statsOf(successWindow(stats.recent ?? [], count).map(({ passed, ms, count: failures = 1 }) => ({
+  return statsOf(successWindow(stats.recent ?? [], count).map(attemptSession));
+}
+
+function attemptSession({ passed, ms, count: failures = 1 }: Attempt): Session {
+  return {
     start: 0, last: 0, attempts: passed ? 1 : failures, fails: passed ? 0 : failures, passes: passed ? 1 : 0,
     passMs: passed ? ms : 0, failMs: passed ? 0 : ms,
     fastestMs: passed ? ms : null, slowestMs: passed ? ms : null,
-  })));
+  };
+}
+
+/** Migrate only the exact tail: grouped historical failures have no individual durations. */
+function graphAttemptsOf(stats: ModeStats): Attempt[] {
+  if (Array.isArray(stats.graphAttempts)) return stats.graphAttempts.slice(-GRAPH_POINTS_KEPT);
+  const recent = stats.recent ?? [];
+  let lastGrouped = recent.length - 1;
+  while (lastGrouped >= 0 && (recent[lastGrouped].count ?? 1) <= 1) lastGrouped--;
+  let timeToPass = 0;
+  return recent.map((a) => {
+    timeToPass += a.ms + (a.passed ? 0 : (a.count ?? 1) * FAIL_PENALTY_MS);
+    if (!a.passed) return { ...a };
+    const point = { ...a, timeToPassMs: timeToPass };
+    timeToPass = 0;
+    return point;
+  }).slice(lastGrouped + 1).slice(-GRAPH_POINTS_KEPT);
+}
+
+/** One point per session or attempt, limited to the requested history including the live session. */
+export function graphStats(stats: ModeStats, history: GraphHistory, count: number): Stats[] {
+  const limit = Number.isFinite(count) ? Math.max(1, Math.min(GRAPH_POINTS_KEPT, Math.round(count))) : 10;
+  if (history === 'sessions') {
+    const sessions = stats.current?.attempts ? [...stats.history, stats.current] : stats.history;
+    return sessions.slice(-limit).map((s) => statsOf([s]));
+  }
+  return graphAttemptsOf(stats).map((a) => {
+    const point = statsOf([attemptSession(a)]);
+    if (a.passed) point.totalMs = a.timeToPassMs ?? a.ms;
+    return point;
+  }).slice(-limit);
 }
 
 /** A mode's stats as loaded: a session left open by a reload or a closed page is finished now. */
@@ -125,7 +166,7 @@ export function loadModeStats(saved: ModeStats | null | undefined): ModeStats {
   const history = Array.isArray(saved?.history) ? [...saved!.history] : [];
   if (saved?.current && saved.current.attempts > 0) history.push(saved.current);
   const recent = Array.isArray(saved?.recent) ? keepRecent(saved.recent) : [];
-  return { current: null, history: history.slice(-SESSIONS_KEPT), recent };
+  return { current: null, history: history.slice(-SESSIONS_KEPT), recent, graphAttempts: graphAttemptsOf(saved ?? { current: null, history: [] }) };
 }
 
 /** Ends the open session, keeping it if anything was attempted. */
@@ -150,7 +191,15 @@ export function noteMove(stats: ModeStats, now: number): ModeStats {
 export function noteAttempt(stats: ModeStats, now: number, passed: boolean, ms = 0): ModeStats {
   const next = open(stats, now);
   const s = next.current!;
-  return { ...next, recent: keepRecent([...(next.recent ?? []), { passed, ms }]), current: { ...s, last: now, attempts: s.attempts + 1, fails: s.fails + (passed ? 0 : 1), passes: s.passes + (passed ? 1 : 0), passMs: s.passMs + (passed ? ms : 0),
+  const sample: Attempt = { passed, ms };
+  if (passed) {
+    sample.timeToPassMs = ms;
+    for (const a of [...(next.recent ?? [])].reverse()) {
+      if (a.passed) break;
+      sample.timeToPassMs += a.ms + (a.count ?? 1) * FAIL_PENALTY_MS;
+    }
+  }
+  return { ...next, graphAttempts: [...graphAttemptsOf(next), sample].slice(-GRAPH_POINTS_KEPT), recent: keepRecent([...(next.recent ?? []), { passed, ms }]), current: { ...s, last: now, attempts: s.attempts + 1, fails: s.fails + (passed ? 0 : 1), passes: s.passes + (passed ? 1 : 0), passMs: s.passMs + (passed ? ms : 0),
     ...(typeof s.failMs === 'number' ? { failMs: s.failMs + (passed ? 0 : ms) } : {}),
     fastestMs: passed ? Math.min(ms, s.fastestMs ?? Infinity) : s.fastestMs ?? null,
     slowestMs: passed ? Math.max(ms, s.slowestMs ?? -Infinity) : s.slowestMs ?? null } };
