@@ -51,10 +51,27 @@ it('bounds exact attempt storage while preserving rolling success totals', () =>
   expect(graphStats(stats, 'attempts', 1)[0].totalMs).toBe(2020400);
 });
 
-it('migrates only exact historical attempts without inventing durations for grouped failures', () => {
+it('preserves successful history around grouped failures without inventing their individual durations', () => {
   const stats = loadModeStats({ current: null, history: [], recent: [
     { passed: true, ms: 1000 }, { passed: false, ms: 3000, count: 2 },
     { passed: false, ms: 2000 }, { passed: true, ms: 4000 },
   ] });
-  expect(stats.graphAttempts).toEqual([{ passed: false, ms: 2000 }, { passed: true, ms: 4000, precedingFails: 3, precedingFailMs: 5000 }]);
+  expect(stats.graphAttempts).toEqual([
+    { passed: true, ms: 1000, precedingFails: 0, precedingFailMs: 0 },
+    { passed: false, ms: 0, unknownDuration: true }, { passed: false, ms: 0, unknownDuration: true },
+    { passed: false, ms: 2000 }, { passed: true, ms: 4000, precedingFails: 3, precedingFailMs: 5000 },
+  ]);
+  expect(graphStats(stats, 'attempts', 10).map((s) => s.completionMs)).toEqual([1000, null, null, null, 4000]);
+  expect(graphStats(stats, 'attempts', 10)[1].failAvgMs).toBeNull();
+});
+
+it('restores slow solves discarded by an earlier graph migration in both time graphs', () => {
+  const stats = loadModeStats({ current: null, history: [], recent: [
+    { passed: true, ms: 300000 }, { passed: false, ms: 30000, count: 2 }, { passed: true, ms: 20000 },
+  ], graphAttempts: [{ passed: true, ms: 20000, precedingFails: 2, precedingFailMs: 30000 }] });
+  const points = graphStats(stats, 'attempts', 10);
+  expect(points.map((s) => s.completionMs)).toEqual([300000, null, null, 20000]);
+  expect(points.map((s) => s.totalMs)).toEqual([300000, null, null, 70000]);
+  expect(graphStats(loadModeStats(stats), 'attempts', 10)).toEqual(points);
+  expect(graphStats(noteAttempt(stats, 1, true, 500000), 'attempts', 10).at(-1)!.completionMs).toBe(500000);
 });

@@ -13,7 +13,7 @@ export function statsChart(title: string, values: (number | null)[], format: (v:
   svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `${title} by ${unit.toLowerCase()}`);
   svg.setAttribute('tabindex', '0');
   const known = values.filter((v): v is number => v !== null);
-  const hi = Math.max(0, ...known) || 1;
+  const hi = (Math.max(0, ...known) || 1) * 1.1;
   const x = (i: number) => values.length <= 1 ? W / 2 : pad + i * (W - 2 * pad) / (values.length - 1);
   const y = (v: number) => H - pad - v / hi * (H - 2 * pad);
   const line = document.createElementNS(svg.namespaceURI, 'path');
@@ -40,6 +40,10 @@ export function statsChart(title: string, values: (number | null)[], format: (v:
   marker.setAttribute('visibility', 'hidden'); svg.append(marker);
   const tooltip = document.createElement('div');
   tooltip.className = 'tutorial-stats-tooltip'; tooltip.setAttribute('role', 'tooltip'); tooltip.hidden = true;
+  const footer = document.createElement('div'); footer.className = 'tutorial-stats-chart-footer';
+  const range = document.createElement('div'); range.className = 'tutorial-stats-chart-range';
+  range.textContent = values.length ? `Last ${values.length} ${unit.toLowerCase()}${values.length === 1 ? '' : 's'}` : 'No attempts yet';
+  footer.append(range, tooltip);
   let selected = Math.max(0, values.length - 1);
   const show = (index: number) => {
     if (!values.length) return;
@@ -48,17 +52,21 @@ export function statsChart(title: string, values: (number | null)[], format: (v:
     tooltip.textContent = `${unit} ${selected + 1} of ${values.length}: ${format(values[selected])}`;
     svg.setAttribute('aria-label', `${title}, ${tooltip.textContent}`);
     tooltip.hidden = false;
+    range.hidden = true;
     marker.setAttribute('x1', String(x(selected))); marker.setAttribute('x2', String(x(selected)));
     marker.setAttribute('visibility', 'visible');
   };
   const hide = () => {
     tooltip.hidden = true; marker.setAttribute('visibility', 'hidden');
+    range.hidden = false;
     svg.setAttribute('aria-label', `${title} by ${unit.toLowerCase()}`);
     reading.textContent = format(values.at(-1) ?? null);
   };
   svg.addEventListener('pointermove', (event) => {
-    const rect = svg.getBoundingClientRect();
-    show(Math.round(((event.clientX - rect.left) / rect.width * W - pad) / (W - 2 * pad) * (values.length - 1)));
+    const transform = svg.getScreenCTM();
+    if (!transform) return;
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
+    show(Math.round((point.x - pad) / (W - 2 * pad) * (values.length - 1)));
   });
   svg.addEventListener('pointerleave', hide);
   svg.addEventListener('focus', () => show(selected));
@@ -69,8 +77,6 @@ export function statsChart(title: string, values: (number | null)[], format: (v:
     if (index === null) return;
     event.preventDefault(); event.stopPropagation(); show(index);
   });
-  const range = document.createElement('div'); range.className = 'tutorial-stats-chart-range';
-  range.textContent = values.length ? `Last ${values.length} ${unit.toLowerCase()}${values.length === 1 ? '' : 's'}` : 'No attempts yet';
-  box.append(head, svg, tooltip, range);
+  box.append(head, svg, footer);
   return box;
 }
