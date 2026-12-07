@@ -1077,6 +1077,14 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       saveStats(key, { current: null, history: [] });
       renderStats();
     }, { hidden: () => !showStats, title: 'Clear this drill’s stats for this lesson' });
+    group.append(rowBreak(), { hidden: () => !showStats });
+    group.button('New session', () => {
+      const key = statsKeyFor(mode);
+      if (!key) return;
+      statsOpen = key;
+      saveStats(key, noteMove(endSession(statsFor(key)), Date.now()));
+      renderStats();
+    }, { hidden: () => !showStats, title: 'Start a fresh session, keeping previous stats' });
   }
 
   // --- Ring 3 topics: Fill the targets, Stack the pair, Build the combo ---

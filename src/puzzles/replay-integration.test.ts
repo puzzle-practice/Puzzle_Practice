@@ -328,6 +328,10 @@ describe('Rumble aim trainer sessions', () => {
     const aim = () => updates.mock.contexts.at(-1)! as AimTrainer;
     const advanceTo = (at: number) => { now = at; instance.frame([]); };
     const advance = (ms: number) => advanceTo(now + ms);
+    const land = () => {
+      const flight = aim().fighter.flight!;
+      advance(Math.ceil(flight.end - flight.start) + AIM_LANDING_MS);
+    };
     const fire = (hit: boolean) => {
       const t = aim(), f = t.fighter, fist = t.current.fist;
       const [lo, hi] = f.board.ranges[fist];
@@ -340,7 +344,7 @@ describe('Rumble aim trainer sessions', () => {
         { type: 'keyup', key: arrow }, { type: 'keyup', key: 'shift' },
         { type: 'keydown', key }, { type: 'keyup', key }]);
     };
-    return { ...harness, instance, store, aim, advance, advanceTo, fire };
+    return { ...harness, instance, store, aim, advance, advanceTo, land, fire };
   }
 
   it('pauses the countdown and flight, saves connections, and replays the same targets and results', async () => {
@@ -353,12 +357,12 @@ describe('Rumble aim trainer sessions', () => {
     expect(h.clocks()).toEqual(pausedClock);
     expect(h.aim().score).toBe(0);
     h.buttons.get('Play::Pause')!();
-    h.advance(3000);
+    h.land();
     expect(h.aim().score).toBe(1);
-    for (let i = 0; i < 7; i++) { h.fire(true); h.advance(3000); }
+    for (let i = 0; i < 7; i++) { h.fire(true); h.land(); }
     expect(h.aim().boardNumber).toBeGreaterThanOrEqual(3);
-    h.fire(false); h.advance(3000);
-    h.advance(AIM_MS - 27000);
+    h.fire(false); h.land();
+    h.advance(Math.ceil((h.clocks()[0] as { ms: number }).ms));
     expect(h.aim().result).toBe('Time up');
     expect(h.aim().score).toBe(8);
     expect(h.aim().lives).toBe(2);
@@ -385,7 +389,10 @@ describe('Rumble aim trainer sessions', () => {
     const wrong = h.aim().current.fist === 0 ? 'x' : 'z';
     h.instance.frame([{ type: 'keydown', key: wrong }, { type: 'keyup', key: wrong }]);
     expect(h.aim().shots).toBe(0);
-    for (let i = 0; i < 2; i++) { h.fire(false); h.advance(3000); }
+    for (let i = 0; i < 2; i++) {
+      h.fire(false);
+      h.advanceTo(h.aim().fighter.flight!.end + AIM_LANDING_MS);
+    }
     h.fire(false);
     const end = h.aim().fighter.flight!.end;
     // Set the clock directly: subtracting and adding fractional flight times can
@@ -408,7 +415,7 @@ describe('Rumble aim trainer sessions', () => {
 
   it('restores the selected mode after watching trainer footage from Fight', async () => {
     const h = await setup();
-    for (let i = 0; i < 3; i++) { h.fire(false); h.advance(3000); }
+    for (let i = 0; i < 3; i++) { h.fire(false); h.land(); }
     await replayWrites.idle();
     const [tape] = await listReplayFiles('rumble');
     h.selections.get('Play::Mode')!('Fight');
@@ -427,7 +434,7 @@ describe('Rumble aim trainer sessions', () => {
     const h = await setup('Very hard');
     expect(h.aim().difficulty).toBe('Very hard');
     expect(h.aim().current.difficulty).toBe('Very hard');
-    for (let i = 0; i < 3; i++) { h.fire(false); h.advance(3000); }
+    for (let i = 0; i < 3; i++) { h.fire(false); h.land(); }
     expect(h.results()[0]).toMatchObject({ title: 'Aim trainer · Very hard · Out of lives' });
     expect(h.store.history(`${AIM_HISTORY}:Very hard`)[0]).toMatchObject({ score: 0, shots: 3, difficulty: 'Very hard' });
     expect(h.store.history(AIM_HISTORY)).toHaveLength(0);
