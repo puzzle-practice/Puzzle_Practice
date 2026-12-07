@@ -6,7 +6,7 @@ import type { Group, Page } from '../panel';
 import { drawFaceInto, faceOptions, FACE, type FaceSpec } from './face';
 import { ICONS, iconWidth, loadIcon, stationIcon, type Icon } from './icons';
 import { loadProfile, NAME_LIMIT, saveProfile, type PirateProfile } from './profile';
-import { LEARNING, moodFor, MOODS, performanceWord } from './ratings';
+import { moodFor, MOODS, performanceWord } from './ratings';
 import { SPACE, TEXT, type ClearedGroup, type DutyReport } from './report';
 import { Store } from '../storage';
 import { RECENT_SESSIONS } from './desk';
@@ -224,12 +224,11 @@ export function renderReport(report: DutyReport, details: StatRows = [],
   entry.append(faceCanvas(report.pirate.face, moodFor(report.performance)));
   const who = el('div', 'duty-who');
   who.append(el('div', 'duty-name', report.pirate.name));
-  // A practice session with no rating scale gets no rating word.
-  const rating = el('div', 'duty-rating', report.unrated ? 'Unrated' : report.performance === LEARNING ? '' : performanceWord(report.performance));
-  rating.classList.toggle('is-learning', report.performance === LEARNING);
+  const rating = report.unrated ? 'Unrated' : performanceWord(report.performance);
+  if (rating) who.append(el('div', 'duty-rating', rating));
   const showCounts = report.puzzle !== 'treasure-haul';
   const inScore = showCounts ? report.cleared.filter((group) => group.inScore).map(counts) : [];
-  who.append(rating, el('div', 'duty-score', `${report.score.label}: ${[report.score.value, ...inScore].join(' ')}`));
+  who.append(el('div', 'duty-score', `${report.score.label}: ${[report.score.value, ...inScore].join(' ')}`));
   for (const group of report.cleared) {
     const art = group.style === 'row' ? rowCanvas(group) : stackCanvas(group);
     if (!art) continue;

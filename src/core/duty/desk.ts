@@ -33,11 +33,9 @@ export function sessionAverages(games: readonly GameRecord[], options: AverageOp
     rows.push([`Best ${label.toLowerCase()}`, round(options.lowerIsBetter ? Math.min(...scores) : Math.max(...scores), options.digits)]);
   }
   const reports = games.map((g) => decodeReport(g.duty)).filter((r): r is DutyReport => !!r);
-  const rated = reports.filter((r) => r.performance !== LEARNING);
+  const rated = reports.filter((r) => r.performance > LEARNING && !r.unrated);
   if (rated.length) {
-    const gauntlet = rated.filter((r) => r.performance > LEARNING).length > rated.length / 2;
-    const same = rated.filter((r) => (r.performance > LEARNING) === gauntlet);
-    const mean = Math.round(same.reduce((a, r) => a + displayedPerformance(r.performance), 0) / same.length);
+    const mean = Math.round(rated.reduce((a, r) => a + displayedPerformance(r.performance), 0) / rated.length);
     rows.push(['Average rating', performanceWord(mean)]);
   }
   // Each kind cleared, averaged over the sessions that kept a report, in the latest report's order.
@@ -120,7 +118,11 @@ export function dutyDesk(_panel: Panel, store: Store, puzzle: string, station: s
     clear() { last = null; },
     rate(id, value) { return rateOn(store, scales.find((s) => s.id === id) ?? null, value); },
     end(input) { return (last = makeReport({ puzzle, station, ...input })); },
-    fields(report) { return report ? { rating: performanceWord(report.performance), duty: encodeReport(report) } : {}; },
+    fields(report) {
+      if (!report) return {};
+      const rating = performanceWord(report.performance);
+      return { ...(rating && !report.unrated ? { rating } : {}), duty: encodeReport(report) };
+    },
     averages(games, opts = {}) {
       if (!games?.length) return [];
       return (averaged = cached(averaged, games, opts, sessionAverages)).rows;

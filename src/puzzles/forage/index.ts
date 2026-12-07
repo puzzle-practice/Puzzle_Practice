@@ -17,6 +17,7 @@ import { dutyDesk } from '../../core/duty/desk';
 import type { DutyReport } from '../../core/duty/report';
 import { LEARNING, type RatingScale } from '../../core/duty/ratings';
 import { rateDenForage } from '../../core/duty/den-ratings';
+import { GAUNTLET_POINT_CUTOFFS, twoMinuteScore } from '../../core/duty/gauntlet-ratings';
 import { historyGroup } from '../../core/history';
 import { ReplayRecorder, type PuzzleReplay, type ReplayAction, type ReplaySettingsCodec } from '../../core/replay';
 import { excludesUnlikelyReplays, showsReplayClicks, type GameRecord } from '../../core/storage';
@@ -117,7 +118,7 @@ const PAINT_KEYS = [
  */
 const RATING_SCALES: RatingScale[] = [
   { id: 'normal', label: 'Normal, points a move', cutoffs: [0.25, 0.5, 0.8, 1.2, 1.6], step: 0.05 },
-  { id: 'gauntletPoints', label: 'Gauntlet and Chaos, points', cutoffs: [3, 6, 9, 12, 15, 20, 25, 30, 35, 40], gauntlet: true },
+  { id: 'gauntletPoints', label: 'Gauntlet and Chaos, points per two minutes', cutoffs: GAUNTLET_POINT_CUTOFFS, gauntlet: true },
 ];
 
 /** The Den modes play five minutes unless another time limit is chosen. */
@@ -523,7 +524,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const gauntlet = settings.mode === 'ci' || settings.mode === 'chaos';
     const performance = den() ? rateDenForage(sessionCrates, Math.max(0, clock() - startTime) / 1000)
       : unrated() ? duty.rate(null, null) : settings.mode === 'normal' ? duty.rate('normal', shownScore())
-      : gauntlet ? duty.rate('gauntletPoints', score) : duty.rate(null, null);
+      : gauntlet ? duty.rate('gauntletPoints', twoMinuteScore(score, clock() - startTime, roundDuration())) : duty.rate(null, null);
     return duty.end({
       mode: legacyWerewolf() ? 'Werewolf' : MODES.find((m) => m.value === modeChoice())?.label,
       performance: performance ?? LEARNING,

@@ -26,11 +26,13 @@ export const MOODS = ['really_sad', 'sad', 'normal', 'happy', 'really_happy'] as
 export type Mood = (typeof MOODS)[number];
 
 export function moodFor(performance: number): Mood {
+  if (performance <= LEARNING) return 'normal';
   return MOODS[MOOD_OF[performance] ?? 2];
 }
 
 export function performanceWord(performance: number): string {
-  return PERFORMANCE[displayedPerformance(performance)] ?? PERFORMANCE[LEARNING];
+  // Ocean-wide duty thresholds are unknown. This also hides estimates in old reports/replays.
+  return performance > LEARNING ? PERFORMANCE[displayedPerformance(performance)] ?? '' : '';
 }
 
 /** One way a puzzle measures a session, with the least it takes for each rating above the lowest. */
@@ -58,9 +60,9 @@ export function rate(value: number, cutoffs: readonly number[], gauntlet = false
   return (gauntlet ? GAUNTLET : 0) + level;
 }
 
-/** Rates a measure on a puzzle's scale with fixed cut-offs; null (no measure) is Learning. */
+/** Only the speed scales have supported thresholds; other sessions remain unclassified. */
 export function rateOn(store: Store, scale: RatingScale | null, value: number | null): number {
-  if (!scale || value === null) return LEARNING;
+  if (!scale?.gauntlet || value === null) return LEARNING;
   return displayedPerformance(rate(value, cutoffsFor(store, scale), scale.gauntlet));
 }
 

@@ -20,6 +20,7 @@ import { keyMatches } from '../../core/controls';
 import { drawGameText, floatAt, gameTextBox, loadGameFont, TEXT_YELLOW } from '../../core/game-text';
 import { dutyDesk } from '../../core/duty/desk';
 import { LEARNING, type RatingScale } from '../../core/duty/ratings';
+import { GAUNTLET_POINT_CUTOFFS, twoMinuteScore } from '../../core/duty/gauntlet-ratings';
 import { historyGroup } from '../../core/history';
 import { ReplayRecorder, stateText, type PuzzleReplay, type ReplaySettingsCodec } from '../../core/replay';
 import type { InputEvent } from '../../core/input';
@@ -93,7 +94,7 @@ const SESSION_SHORT = 120000;
  * Duty report ratings, as vampirate board-ups are rated (YPPedia, Vampirate expedition): Asleep up
  * to Frenetic by the score (Vampire proof 2, Creaky 1, Slipshod -1), then our own four words above Frenetic.
  */
-const RATING_SCALES: RatingScale[] = [{ id: 'boardUps', label: 'Score', cutoffs: [3, 6, 9, 12, 15, 20, 25, 30, 35, 40], gauntlet: true }];
+const RATING_SCALES: RatingScale[] = [{ id: 'boardUps', label: 'Score per two minutes', cutoffs: GAUNTLET_POINT_CUTOFFS, gauntlet: true }];
 const SESSION_LONG = 999999999999999999;
 /** Board seeds are 48-bit, like java.util.Random's. */
 const MAX_SEED = 2 ** 48 - 1;
@@ -384,7 +385,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
       });
     }
     return duty.end({
-      performance: duty.rate('boardUps', score()),
+      performance: duty.rate('boardUps', twoMinuteScore(score(), timePassed, config.unlimited || config.create ? 0 : SESSION_SHORT)),
       score: { label: 'Score', value: String(score()) },
       cleared: [{ label: 'Coffins Boarded Up', inScore: true, items: [
         { icon: 'coffin-slipshod', label: 'slipshod', count: stats.grades[0] },

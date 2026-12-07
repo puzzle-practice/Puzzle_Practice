@@ -7,6 +7,7 @@ import { TimerWarning } from '../../core/timer-warning';
 import { drawGameText, drawPauseLabel, floatAt, gameFontFor, gameTextBox, loadGameFont, TEXT_WHITE, TEXT_YELLOW, FLOAT_MS } from '../../core/game-text';
 import { dutyDesk } from '../../core/duty/desk';
 import type { RatingScale } from '../../core/duty/ratings';
+import { LAIR_HAUL_CUTOFFS, twoMinuteScore } from '../../core/duty/gauntlet-ratings';
 import { historyGroup } from '../../core/history';
 import { ReplayRecorder, stateText, type PuzzleReplay, type ReplaySettingsCodec } from '../../core/replay';
 import { keyMatches } from '../../core/controls';
@@ -220,11 +221,11 @@ interface Tally {
   tasksByType: number[];
 }
 
-/** Vampire ratings use the published chest counts; coin mode uses points a minute. */
+/** Vampire ratings use the published chest counts at a two-minute pace. */
 const RATING_SCALES: RatingScale[] = [
   { id: 'points', label: 'Points a minute (0 chests)', cutoffs: [40, 80, 130, 180, 240] },
   // YPPedia: Vampirate expedition, Treasure Haul scoring.
-  { id: 'vampirateChests', label: '2 chests, chests hauled', cutoffs: [2, 3, 5, 6, 8], gauntlet: true },
+  { id: 'vampirateChests', label: '2 chests, chests hauled per two minutes', cutoffs: LAIR_HAUL_CUTOFFS, gauntlet: true },
 ];
 
 const emptyTally = (): Tally => ({ moves: 0, points: 0, bestMove: 0, coins: 0, gems: 0, rubies: 0, emeralds: 0, chests: 0, chestsByType: [0, 0, 0], rubiesSpawned: 0, emeraldsSpawned: 0, spawned: 0, middle: 0, spawnScore: 0, cleanups: 0, tasksByType: [0, 0, 0] });
@@ -682,14 +683,13 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     }
   }
 
-  /** Vampire mode rates chests hauled; 0 chests rates points a minute. Haunted Seas has no published fixed thresholds; it and drills are Learning. */
+  /** Only Vampire mode has published thresholds; rate its chests at a two-minute pace. */
   function endReport() {
-    const minutes = clockStart ? Math.max(0, ticks() - clockStart) / 60000 : 0;
-    const rated = mode === '0' || (mode === '2' || mode === 'chests2');
+    const rated = mode === '2' || mode === 'chests2';
     return duty.end({
       mode: inChallenges() ? CHALLENGES.find((c) => c.value === challenge())?.label : MODES.find((m) => m.value === mode)?.label,
-      performance: duty.rate(rated ? (mode === '2' || mode === 'chests2') ? 'vampirateChests' : 'points' : null,
-        rated ? (mode === '2' || mode === 'chests2') ? tally.chests : (minutes > 0 ? tally.points / minutes : 0) : null),
+      performance: duty.rate(rated ? 'vampirateChests' : null,
+        rated && clockStart ? twoMinuteScore(tally.chests, ticks() - clockStart, roundSecs * 1000) : null),
       score: { label: scoreLabel(), value: String(score()) },
       cleared: mode === '0' ? [{ label: 'Treasure Hauled', items: [
         { icon: 'haul-coin', label: 'coins', count: tally.coins },
