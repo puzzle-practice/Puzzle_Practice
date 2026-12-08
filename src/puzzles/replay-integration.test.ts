@@ -2204,13 +2204,13 @@ describe('Navigation input during a move', () => {
     instance.dispose?.();
   });
 
-  it.each(['aftertriple', 'cascade-practice'] as const)('%s continues on success and resets to a starting board on failure', async mode => {
+  it.each(['aftertriple', 'cascade-practice'] as const)('%s keeps the appropriate charged boards and restores the starting board when needed', async mode => {
     const triples = await import('./dennav-tutorial/after-triple');
     const cascades = await import('./dennav-tutorial/cascade-single');
     const topic = mode === 'aftertriple' ? 'vertical-triple' : 'cascade-single';
     const wrongTopic = mode === 'aftertriple' ? 'cascade-single' : 'vertical-triple';
     const { LESSONS } = await import('./dennav-tutorial/lessons');
-    const { positionOf, INNER, TOP } = await import('./dennav-tutorial/engine');
+    const { positionOf, INNER, MIDDLE, TOP } = await import('./dennav-tutorial/engine');
     const createGame = mode === 'aftertriple' ? vi.spyOn(triples, 'afterTripleGame') : vi.spyOn(cascades, 'cascadeSetupGame');
     const store = new Store('dennav-tutorial');
     store.set('lesson', topic);
@@ -2223,6 +2223,7 @@ describe('Navigation input during a move', () => {
     const factory = (await import('./dennav-tutorial/index')).default;
     const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
     let game = createGame.mock.results[0].value! as ReturnType<typeof triples.afterTripleGame>;
+    let initial = positionOf(game);
     const stats = () => store.get<import('./dennav-tutorial/practice-stats').ModeStats>(`practiceStats:${mode}:${topic}`, { current: null, history: [] });
     const settle = () => { for (let i = 0; i < 200; i++) { now += 50; instance.frame([]); } };
     const playExample = (id: string) => {
@@ -2243,11 +2244,37 @@ describe('Navigation input during a move', () => {
     expect(createGame).toHaveBeenCalledTimes(1);
     playExample(wrongTopic);
     expect(stats().current).toMatchObject({ attempts: 2, passes: 1, fails: 1 });
-    expect(createGame).toHaveBeenCalledTimes(2);
-    const failedGame = game;
-    game = createGame.mock.results[1].value! as ReturnType<typeof triples.afterTripleGame>;
-    expect(game).not.toBe(failedGame);
-    const initial = positionOf(game);
+    // 4.6 keeps other kinds of combo when they preserve wilds; cascade practice still requires its own pattern.
+    const boards = mode === 'aftertriple' ? 1 : 2;
+    expect(createGame).toHaveBeenCalledTimes(boards);
+    if (mode === 'aftertriple') expect(cascades.hasInnerWilds(positionOf(game))).toBe(true);
+    else {
+      const failedGame = game;
+      game = createGame.mock.results[1].value! as ReturnType<typeof triples.afterTripleGame>;
+      expect(game).not.toBe(failedGame);
+      initial = positionOf(game);
+    }
+    if (mode === 'aftertriple') {
+      // The light starting-board suggestion is not a limit during play.
+      game.board.cells.fill(-1);
+      for (let o = 0; o < 8; o++) game.board.cells[INNER * 8 + o] = o % 5;
+      for (let o = 0; o < 6; o++) game.board.cells[MIDDLE * 8 + o] = (o + 2) % 5;
+      game.targets = [{ ring: INNER, octant: 7, colour: 4, wild: true }, { ring: TOP, octant: 7, colour: 4, wild: false }];
+      game.entry = { colour: 4, octant: 6 };
+      now += 10; instance.frame([key('space')]); settle();
+      expect(game.board.cells.filter((cell) => cell !== -1).length).toBeGreaterThan(12);
+      expect(createGame).toHaveBeenCalledTimes(boards);
+      expect(stats().current).toMatchObject({ attempts: 2 });
+      game.entry = { colour: 4, octant: 0 };
+      // An occupied entry column should leave this charged board available to rotate.
+      for (let ring = 0; ring < 4; ring++) game.board.cells[ring * 8] = ring;
+      const blocked = positionOf(game);
+      now += 10; instance.frame([key('space')]); settle();
+      expect(positionOf(game)).toEqual(blocked);
+      expect(game.booched).toBe(false);
+      expect(createGame).toHaveBeenCalledTimes(boards);
+      expect(stats().current).toMatchObject({ attempts: 2 });
+    }
     // Clearing pieces to make room is allowed and doesn't end an attempt.
     game.board.cells.fill(-1);
     game.board.cells[INNER * 8] = game.board.cells[INNER * 8 + 1] = 0;
@@ -2256,19 +2283,28 @@ describe('Navigation input during a move', () => {
     now += 10; instance.frame([key('space')]); settle();
     expect(game.board.cells.every((c) => c === -1)).toBe(true);
     expect(stats().current).toMatchObject({ attempts: 2 });
-    expect(createGame).toHaveBeenCalledTimes(2);
+    expect(createGame).toHaveBeenCalledTimes(boards);
     // Retry restores the initial position and its stream, while the abandoned attempt fails once.
     buttons.get('Play:Practice:Retry board')!();
-    expect(createGame).toHaveBeenCalledTimes(3);
-    const retry = createGame.mock.results[2].value! as ReturnType<typeof triples.afterTripleGame>;
+    expect(createGame).toHaveBeenCalledTimes(boards + 1);
+    const retry = createGame.mock.results[boards].value! as ReturnType<typeof triples.afterTripleGame>;
     expect(positionOf(retry)).toEqual(initial);
     expect(stats().current).toMatchObject({ attempts: 3, fails: 2 });
-    // A booch is a failed attempt and automatically deals a fresh continuous board.
-    retry.entry.octant = 0;
-    for (let ring = 0; ring < 4; ring++) retry.board.cells[ring * 8] = ring;
+    if (mode === 'aftertriple') {
+      // A single without a following cascade leaves the next constellation uncharged and resets 4.6.
+      retry.board.cells.fill(-1);
+      retry.board.cells[INNER * 8] = 0;
+      retry.targets = [{ ring: INNER, octant: 0, colour: 0, wild: true }];
+      retry.entry = { colour: 2, octant: 3 };
+    } else {
+      // Cascade practice retains its existing booch handling.
+      retry.entry.octant = 0;
+      for (let ring = 0; ring < 4; ring++) retry.board.cells[ring * 8] = ring;
+    }
     now += 10; instance.frame([key('space')]); settle();
     expect(stats().current).toMatchObject({ attempts: 4, fails: 3 });
-    expect(createGame).toHaveBeenCalledTimes(4);
+    expect(createGame).toHaveBeenCalledTimes(boards + 2);
+    if (mode === 'aftertriple') expect(cascades.hasInnerWilds(positionOf(retry))).toBe(false);
     // 4.5 still starts blank, using the existing from-scratch flow.
     if (mode === 'cascade-practice') selections.get('Settings:Tutorial:Topic')!(3);
     const position = vi.spyOn(await import('./dennav-tutorial/engine'), 'positionOf');
@@ -2277,6 +2313,83 @@ describe('Navigation input during a move', () => {
     expect(position.mock.results.at(-1)!.value.cells.every((c: number) => c === -1)).toBe(true);
     position.mockRestore(); createGame.mockRestore();
     instance.dispose?.();
+  });
+
+  it('4.6 accepts any chart of a triple or better and keeps the charged board', async () => {
+    const triples = await import('./dennav-tutorial/after-triple');
+    const { hasInnerWilds } = await import('./dennav-tutorial/cascade-single');
+    const { LESSONS } = await import('./dennav-tutorial/lessons');
+    const { act, gameAt, outcome, positionOf } = await import('./dennav-tutorial/engine');
+    const createGame = vi.spyOn(triples, 'afterTripleGame');
+    const store = new Store('dennav-tutorial');
+    store.set('lesson', 'vertical-triple'); store.set('mode', 'aftertriple');
+    const { panel } = panelHarness();
+    let now = 0;
+    vi.stubGlobal('document', anyNode());
+    const canvas = { after() {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }), width: 450, height: 600, style: {} };
+    const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, key) => key === 'ctx' || key === 'canvas' ? target[key] : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./dennav-tutorial/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
+    const game = createGame.mock.results[0].value! as ReturnType<typeof triples.afterTripleGame>;
+    const ids = ['vertical-triple', 'drop-in-vertical', 'top-triple', 'donkey', 'vegas', 'vertical-triple'];
+    for (const [i, id] of ids.entries()) {
+      const example = LESSONS.find((l) => l.id === id)!.moments[0];
+      const reference = gameAt(example.position);
+      const result = outcome(act(reference, example.action), positionOf(reference));
+      expect(result.charted).toBeGreaterThanOrEqual(3);
+      expect(hasInnerWilds(positionOf(reference))).toBe(true);
+      // These are triples and better that the old vertical-triple shape check rejected.
+      if (id !== 'vertical-triple') expect(LESSONS.find((l) => l.id === 'vertical-triple')!.accepts(result)).toBe(false);
+      example.position.cells.forEach((colour, cell) => { game.board.cells[cell] = colour; });
+      game.targets = example.position.targets.map((t) => ({ ...t }));
+      game.entry = { ...example.position.entry };
+      const unsuitableNext = i === ids.length - 1;
+      if (unsuitableNext) {
+        // A valid triple still counts as a pass when its next constellation has only wild targets.
+        const cell = result.after.cells.findIndex((c, cell) => cell >= 8 && c === -1);
+        expect(cell).toBeGreaterThanOrEqual(8);
+        vi.spyOn(game.board, 'nextConstellation').mockReturnValueOnce([{ ring: Math.floor(cell / 8), octant: cell % 8, colour: 0, wild: true }]);
+      }
+      const action = example.action;
+      if (action.kind !== 'rotate') throw new Error('Expected a turn');
+      instance.frame([key(String(4 - action.ring))]);
+      now += 10; instance.frame([key(action.clockwise ? 'arrowright' : 'arrowleft')]);
+      for (let frame = 0; frame < 200; frame++) { now += 50; instance.frame([]); }
+      expect(createGame).toHaveBeenCalledTimes(unsuitableNext ? 2 : 1);
+      expect(hasInnerWilds(positionOf(game))).toBe(true);
+      expect(store.get<import('./dennav-tutorial/practice-stats').ModeStats>('practiceStats:aftertriple:vertical-triple', { current: null, history: [] }).current)
+        .toMatchObject({ attempts: i + 1, passes: i + 1, fails: 0 });
+    }
+    createGame.mockRestore(); instance.dispose?.();
+  });
+
+  it.each(['all-wild', 'blocked'] as const)('4.6 replaces a charged %s layout without a target near an open column', async layout => {
+    const triples = await import('./dennav-tutorial/after-triple');
+    const { hasInnerWilds } = await import('./dennav-tutorial/cascade-single');
+    const { INNER, TOP } = await import('./dennav-tutorial/engine');
+    const createGame = vi.spyOn(triples, 'afterTripleGame');
+    const store = new Store('dennav-tutorial');
+    store.set('lesson', 'vertical-triple'); store.set('mode', 'aftertriple');
+    const { panel } = panelHarness();
+    let now = 0;
+    vi.stubGlobal('document', anyNode());
+    const canvas = { after() {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }), width: 450, height: 600, style: {} };
+    const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, key) => key === 'ctx' || key === 'canvas' ? target[key] : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./dennav-tutorial/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
+    const game = createGame.mock.results[0].value! as ReturnType<typeof triples.afterTripleGame>;
+    game.board.cells.fill(-1); game.board.cells[INNER * 8] = 1;
+    game.targets = layout === 'all-wild'
+      ? [{ ring: INNER, octant: 7, colour: 0, wild: true }, { ring: TOP, octant: 6, colour: 0, wild: true }]
+      : Array.from({ length: 5 }, (_, o) => ({ ring: o === 2 ? TOP : INNER, octant: o, colour: 0, wild: o !== 2 }));
+    expect(hasInnerWilds({ ...game, cells: game.board.cells })).toBe(true);
+    expect(triples.canBuildNextTriple(game.targets)).toBe(false);
+    instance.frame([key('1'), key('arrowright')]);
+    for (let frame = 0; frame < 200; frame++) { now += 50; instance.frame([]); }
+    expect(createGame).toHaveBeenCalledTimes(2);
+    expect(store.get<import('./dennav-tutorial/practice-stats').ModeStats>('practiceStats:aftertriple:vertical-triple', { current: null, history: [] }).current)
+      .toMatchObject({ attempts: 1, fails: 1 });
+    createGame.mockRestore(); instance.dispose?.();
   });
 
   it('After a triple drops a keyboard move made while one plays out', async () => {

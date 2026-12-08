@@ -1,11 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { Random } from '../../core/random';
 import { EMPTY } from '../navigation/logic';
-import { afterTripleGame, dealAfterTriple, ring4Needed, ringCount } from './after-triple';
+import { afterTripleGame, canBuildNextTriple, dealAfterTriple, ring4Needed, ringCount } from './after-triple';
 import { EXTRA, INNER, TOP, act, dealtConstellation, gameAt, outcome, positionOf, settled } from './engine';
 import { LESSONS } from './lessons';
 
 const verticalTriple = LESSONS.find((l) => l.id === 'vertical-triple')!;
+
+describe('room for the next triple', () => {
+  const target = (octant: number, wild: boolean) => ({ ring: wild ? INNER : TOP, octant, colour: 0, wild });
+  it('requires at least one non-wild target', () => {
+    expect(canBuildNextTriple([])).toBe(false);
+    expect(canBuildNextTriple([target(0, true), target(3, true)])).toBe(false);
+  });
+  it.each([1, 2, 6, 7])('allows a target-free column %i steps from the remaining target', (open) => {
+    const targets = Array.from({ length: 8 }, (_, o) => target(o, o !== 0)).filter((t) => t.octant !== open);
+    expect(canBuildNextTriple(targets)).toBe(true);
+  });
+  it.each([3, 4, 5])('rejects a free column %i steps away when the nearer columns all have targets', (open) => {
+    const targets = Array.from({ length: 8 }, (_, o) => target(o, o !== 0)).filter((t) => t.octant !== open);
+    expect(canBuildNextTriple(targets)).toBe(false);
+  });
+  it('needs only one of several non-wild targets to have room', () => {
+    const targets = Array.from({ length: 7 }, (_, o) => target(o, o !== 0 && o !== 3));
+    expect(canBuildNextTriple(targets)).toBe(true);
+    targets[0].wild = true; // Only the target three columns from the opening remains non-wild.
+    expect(canBuildNextTriple(targets)).toBe(false);
+  });
+});
 
 describe('After a triple boards', () => {
   const deals = Array.from({ length: 60 }, (_, i) => dealAfterTriple(new Random(1000 + i)));
@@ -57,6 +79,7 @@ describe('continuous triple practice boards', () => {
       expect(game.unsettled).toBe(false);
       expect(game.booched).toBe(false);
       expect(game.targets.filter((t) => t.ring === INNER).every((t) => t.wild)).toBe(true);
+      expect(canBuildNextTriple(game.targets)).toBe(true);
       // Replaying the setup restores both the board and the stream for Retry board.
       const retry = afterTripleGame(deal);
       expect(positionOf(retry)).toEqual(positionOf(game));
