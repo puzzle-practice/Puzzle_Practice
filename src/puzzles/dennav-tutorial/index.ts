@@ -684,9 +684,8 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   let statsView = store.get<StatsView>('statsView', 'table');
   if (!STATS_VIEWS.some((v) => v.value === statsView)) statsView = 'table';
   function act(g: NavigationGame, action: Action): Scene[] {
-    const list = animateAction(g, action);
-    if (g === game && action.kind === 'drop' && list.length) boardTimer.drop();
-    return list;
+    if (g === game) boardTimer.move();
+    return animateAction(g, action);
   }
   /** The constellation freshly dealt practice and build boards start from: 3/2/1 (mid-game) or the game's 1/2/1 opening. */
   type StartingBoard = '321' | '121';
@@ -718,11 +717,9 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     statsOpen = key;
     saveStats(key, noteMove(statsFor(key), Date.now()));
   }
-  /** A board finished: passed in `ms` from its first move, or failed. */
-  /** Time since a board's first move (0 if it had none). */
-  const since = (first: number | null | undefined) => (first ? Date.now() - first : 0);
-  function recordAttempt(passed: boolean, ms = 0): void {
-    boardTimer.finish();
+  /** A board finished: save exactly the duration held on the board clock. */
+  function recordAttempt(passed: boolean): void {
+    const ms = boardTimer.finish();
     const key = statsKeyFor(mode);
     if (!key) return;
     if (statsOpen && statsOpen !== key) endStats();
@@ -1026,8 +1023,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   // --- Donkey Build Ring 1: ring 1 from the first bag, in the donkey shape (A A B B C C D E) ---
   let ringBoard = 0, ringsBuilt = 0, ringSeed = 1;
   const ring = new DrillAttempt(recordAttempt);
-  /** When Donkey from scratch's board had its first move. */
-  let donkeyFirstMove = 0;
   /** The board's seed and opening, so a failed attempt can be played again up to any move. */
   let donkeySeed = 1, donkeyOpening = false;
   /** Carrying on a failed attempt from an earlier point: from that move (1 is the first), and not counted in the stats. */
@@ -1088,11 +1083,11 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   // --- Cascade setup drills, continuous cascade play, and vertical triples from scratch. ---
   let trainingDeal: CascadeDeal | null = null, trainingInitial: Position | null = null;
   let trainingTriple: AfterTripleDeal | null = null;
-  let trainingSeed = 1, trainingBoard = 0, trainingMoves = 0, trainingFirstMove: number | null = null;
+  let trainingSeed = 1, trainingBoard = 0, trainingMoves = 0;
   let trainingStopped = false, trainingFailed = false, trainingSubmitPending = false, trainingNextAt = 0;
   const setupTraining = () => mode === 'cascade-open' || mode === 'cascade-setup';
   function abandonTraining(): void {
-    if (game && !trainingStopped && trainingMoves > 0) recordAttempt(false, since(trainingFirstMove));
+    if (game && !trainingStopped && trainingMoves > 0) recordAttempt(false);
     trainingStopped = true;
   }
   function newTraining(): void {
@@ -1112,7 +1107,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     shown = positionOf(game);
     stopScenes(); marks = []; arrowRing = null; lastMove = null;
     selected = mode === 'cascade-setup' || mode === 'cascade-practice' ? MIDDLE : INNER;
-    trainingMoves = 0; trainingFirstMove = null; trainingStopped = false; trainingFailed = false;
+    trainingMoves = 0; trainingStopped = false; trainingFailed = false;
     trainingSubmitPending = false; trainingNextAt = 0;
     captionText = ''; status = '';
   }
@@ -1124,7 +1119,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     captionText = issue.message;
     status = reset ? '' : `${issue.message} Space: retry · Enter: next.`;
     if (FAIL_BUZZ) sounds.play('buzz', 0.6);
-    recordAttempt(false, since(trainingFirstMove));
+    recordAttempt(false);
     trainingNextAt = reset ? ticks() + 1 : 0;
   }
   function submitTraining(): void {
@@ -1134,7 +1129,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     const checked = checkCascadeSetup(positionOf(game), mode === 'cascade-open');
     if (checked.kind === 'failed') { failTraining(checked.issue, !pauseBuildOnFail); return; }
     trainingStopped = true;
-    recordAttempt(true, Date.now() - (trainingFirstMove ?? Date.now()));
+    recordAttempt(true);
     trainingNextAt = ticks() + 1;
   }
   function trainingMove(action: Action): void {
@@ -1147,7 +1142,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       if (trainingSubmitPending) submitTraining();
       return;
     }
-    trainingFirstMove ??= Date.now(); trainingMoves++; recordMove();
+    trainingMoves++; recordMove();
     lastMove = { before, action }; marks = []; status = ''; captionText = '';
     const after = positionOf(g), o = outcome(list, after);
     const done = () => {
@@ -1161,9 +1156,9 @@ export default (async ({ screen, input, panel, store, ticks }) => {
             failTraining({ message: `That wasn’t ${lesson().title.toLowerCase()}.`, cells: [] }, true);
             return;
           }
-          recordAttempt(true, Date.now() - trainingFirstMove!);
+          recordAttempt(true);
           boardTimer.arm();
-          trainingFirstMove = null; trainingMoves = 0;
+          trainingMoves = 0;
         }
       } else if (fromScratchPractice() && (o.charted !== null || setsOff(o))) {
         if (!lesson().accepts(o)) {
@@ -1171,7 +1166,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
           failTraining(judged.kind === 'fail' ? { message: judged.message, cells: judged.cells } : { message: `That wasn’t ${lesson().title.toLowerCase()}.`, cells: [] });
           return;
         }
-        recordAttempt(true, Date.now() - trainingFirstMove!);
+        recordAttempt(true);
         trainingStopped = true; trainingNextAt = ticks() + 1; return;
       }
       if (trainingSubmitPending) submitTraining();
@@ -1207,10 +1202,10 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   document.addEventListener('visibilitychange', hideScrub);
   function newDonkey(keepNotice = false): void {
     // A board left before it was judged counts as a fail (a passed one starts the next board itself).
-    if (!keepNotice && mode === 'donkey' && game && !donkeyStopped() && moves > 0 && donkeyRetryFrom === null) recordAttempt(false, since(donkeyFirstMove));
+    if (!keepNotice && mode === 'donkey' && game && !donkeyStopped() && moves > 0 && donkeyRetryFrom === null) recordAttempt(false);
     boardTimer.arm();
     donkeyEnded = false;
-    donkeyFirstMove = 0; donkeyRetryFrom = null;
+    donkeyRetryFrom = null;
     scrub.stop();
     if (!keepNotice) clearNotice = null;
     donkeySeed = rng.integer(1, 0x7fffffff); donkeyOpening = opening();
@@ -1228,15 +1223,12 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     const list = act(game, action);
     if (!list.length) return;
     moves++;
-    const now = Date.now();
-    if (!donkeyFirstMove) donkeyFirstMove = now;
     const counted = donkeyRetryFrom === null;
     if (counted) recordMove();
     const o = outcome(list, positionOf(game));
     const g = game;
     const broke = setsOff(o);
     const succeeded = (o.charted ?? 0) >= donkeyGoal();
-    if (broke && counted) recordAttempt(succeeded, now - donkeyFirstMove);
     if (!broke) donkeyHistory.push({ before, action });
 
     // Live play never writes link captions on the board, not for a stray single and not for the break:
@@ -1245,6 +1237,8 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     shown = before;
     playScenes(list, new Map(), () => {
       shown = positionOf(g);
+      // Keep the board clock running through every clear and fall in the cascade.
+      if (broke && counted) recordAttempt(succeeded);
       if (succeeded) { newDonkey(true); return; }
       if (broke) { endDonkey(before, action); return; }
     });
@@ -1284,7 +1278,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
    */
   function endDonkeyEarly(): void {
     if (!canEndEarly()) return;
-    if (donkeyRetryFrom === null) recordAttempt(false, since(donkeyFirstMove));
+    if (donkeyRetryFrom === null) recordAttempt(false);
     const now = positionOf(game!);
     const frames: BreakFrame[] = donkeyHistory.map((h, i) => ({ kind: 'move', position: h.before, move: i + 1, action: h.action, blame: [], targets: [], clearing: [] }));
     frames.push({ kind: 'end', position: now, blame: [], targets: [], clearing: [] });

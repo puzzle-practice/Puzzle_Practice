@@ -2061,7 +2061,7 @@ describe('Swordfight knockout messages', () => {
 describe('Navigation input during a move', () => {
   const key = (k: string): InputEvent => ({ type: 'keydown', key: k });
 
-  it('shows the optional tutorial timer and holds the result until Space on the next board', async () => {
+  it('starts tutorial timing on rotation or drop, ignores ring selection and saves the frozen time', async () => {
     let now = 1000;
     const date = vi.spyOn(Date, 'now').mockImplementation(() => now);
     const store = new Store('dennav-tutorial');
@@ -2075,19 +2075,32 @@ describe('Navigation input during a move', () => {
     expect(clocks()).toEqual([null]);
     toggles.get('Settings:Practice:Show practice stats')!(true);
     expect(clocks()).toEqual([{ label: 'Board time', ms: 0 }]);
+    now += 1000; instance.frame([key('arrowup'), key('arrowdown'), key('1')]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 0 }]);
     instance.frame([key('space')]);
     now += 1000; instance.frame([]);
     expect(clocks()).toEqual([{ label: 'Board time', ms: 1000 }]);
     instance.frame([key('enter')]); // Submit the incomplete ring: the final time freezes.
+    const stats = () => store.get<import('./dennav-tutorial/practice-stats').ModeStats>('practiceStats:donkeyring:donkey', { current: null, history: [] });
+    expect(stats().current).toMatchObject({ attempts: 1, fails: 1, failMs: 1000 });
     now += 2000; instance.frame([key('r')]);
     expect(clocks()).toEqual([{ label: 'Board time', ms: 1000 }]);
+    instance.frame([key('arrowup'), key('2')]);
+    now += 2345; instance.frame([]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 1000 }]);
     instance.frame([key('arrowright')]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 0 }]);
     now += 1000; instance.frame([]);
     expect(clocks()).toEqual([{ label: 'Board time', ms: 1000 }]);
     instance.frame([key('space')]);
-    expect(clocks()).toEqual([{ label: 'Board time', ms: 0 }]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 1000 }]);
     now += 500; instance.frame([]);
-    expect(clocks()).toEqual([{ label: 'Board time', ms: 500 }]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 1500 }]);
+    instance.frame([key('enter')]);
+    now += 1000; instance.frame([]);
+    expect(clocks()).toEqual([{ label: 'Board time', ms: 1500 }]);
+    expect(stats().current).toMatchObject({ attempts: 2, fails: 2, failMs: 2500 });
+    expect(stats().graphAttempts?.at(-1)?.ms).toBe(1500);
     toggles.get('Settings:Practice:Show practice stats')!(false);
     expect(clocks()).toEqual([null]);
     selections.get('Settings:Practice:Graph history')!('attempts');
