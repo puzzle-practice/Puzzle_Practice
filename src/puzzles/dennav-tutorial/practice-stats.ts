@@ -24,9 +24,9 @@ export interface Session {
   attempts: number;
   fails: number;
   passes: number;
-  /** Total time of the passed boards, from their first move to the pass. */
+  /** Total time of the passed boards, from their first rotation or drop to the pass. */
   passMs: number;
-  /** Total time of the failed boards, from their first move to the fail (missing in sessions saved before it was kept). */
+  /** Total time of the failed boards, from their first rotation or drop to the fail (missing in sessions saved before it was kept). */
   failMs?: number;
   /** The quickest and slowest pass (missing in sessions saved before they were kept). */
   fastestMs?: number | null;
@@ -228,7 +228,7 @@ export function noteMove(stats: ModeStats, now: number): ModeStats {
   return { ...next, current: { ...next.current!, last: now } };
 }
 
-/** A board finished, passed or failed, `ms` after its first move. */
+/** A board finished, passed or failed, with the duration frozen on its board clock. */
 export function noteAttempt(stats: ModeStats, now: number, passed: boolean, ms = 0): ModeStats {
   const next = open(stats, now);
   const s = next.current!;
