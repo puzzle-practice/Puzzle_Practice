@@ -20,7 +20,7 @@ import {
   type Action, type Example, type Link, type Outcome, type Position,
 } from './engine';
 import { LESSONS, TOPICS, type Lesson } from './lessons';
-import { afterTripleGame, dealAfterTriple, type AfterTripleDeal } from './after-triple';
+import { afterTripleGame, canBuildNextTriple, dealAfterTriple, type AfterTripleDeal } from './after-triple';
 import { notesFor } from './lesson-notes';
 import { besideTop, checkPlan, dealPlanningBoard, paintPlan, planningOptions, type PlanCheck, type PlanningOption } from './planning';
 import { builtComboIssue, buildOptionsFor, checkBuildTurned, solutionsFor, unturnedCell, type BuildIssue, type Strictness } from './build-position';
@@ -1136,6 +1136,9 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     if (!game || trainingStopped) return;
     if (busy()) return;
     const g = game;
+    if (mode === 'aftertriple' && action.kind === 'drop' && g.board.get(g.entry.octant, 0) !== EMPTY) {
+      status = 'That drop would booch the board.'; return;
+    }
     const before = positionOf(g);
     const list = act(g, action);
     if (!list.length && !g.booched) {
@@ -1149,8 +1152,21 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       shown = positionOf(g);
       if (g.booched) { failTraining({ message: 'That drop booched.', cells: [before.entry.octant] }, continuousTraining()); return; }
       if (setupTraining() && o.links.length) { failTraining({ message: 'A clear went off before the setup was ready.', cells: [] }, !pauseBuildOnFail); return; }
+      if (mode === 'aftertriple') {
+        if (o.charted !== null) {
+          recordAttempt(o.charted >= 3);
+          boardTimer.arm(); trainingMoves = 0;
+        }
+        if (!hasInnerWilds(after) || !canBuildNextTriple(after.targets)) {
+          if (o.charted !== null) {
+            // The completed combo counts once; an unsuitable next layout just needs a new board.
+            trainingStopped = true; trainingNextAt = ticks() + 1;
+          } else failTraining({ message: 'No room for another triple.', cells: [] }, true);
+        }
+        return;
+      }
       if (continuousTraining()) {
-        if (mode === 'cascade-practice' && !hasInnerWilds(after)) { failTraining({ message: 'Ring 1 lost its wilds.', cells: [] }, true); return; }
+        if (!hasInnerWilds(after)) { failTraining({ message: 'Ring 1 lost its wilds.', cells: [] }, true); return; }
         if (o.charted !== null) {
           if (!lesson().accepts(o)) {
             failTraining({ message: `That wasn’t ${lesson().title.toLowerCase()}.`, cells: [] }, true);

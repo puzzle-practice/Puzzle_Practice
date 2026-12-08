@@ -11,6 +11,11 @@ import { EXTRA, INNER, MIDDLE, TOP, act, clonePosition, gameAt, outcome, positio
 
 const OCTANTS = [0, 1, 2, 3, 4, 5, 6, 7];
 const at = (ring: number, octant: number) => ring * 8 + ((octant + 8) % 8);
+/** Keep a non-wild target near a target-free column so another triple can be built. */
+export function canBuildNextTriple(targets: readonly Target[]): boolean {
+  const columns = new Set(targets.map((t) => t.octant));
+  return targets.some((t) => !t.wild && [-2, -1, 1, 2].some((offset) => !columns.has((t.octant + offset + 8) % 8)));
+}
 /** Not filled in yet while dealing (EMPTY is a cell meant to stay empty). */
 const UNSET = -2;
 
@@ -187,7 +192,7 @@ function attempt(rng: Random): AfterTripleDeal | null {
 export function dealAfterTriple(rng: Random): AfterTripleDeal {
   for (let tries = 0; tries < 5000; tries++) {
     const deal = attempt(rng);
-    if (deal) return deal;
+    if (deal && canBuildNextTriple(deal.result.after.targets)) return deal;
   }
   throw new Error('No vertical triple board found');
 }
