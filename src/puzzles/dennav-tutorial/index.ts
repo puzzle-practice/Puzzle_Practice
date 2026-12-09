@@ -177,6 +177,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   /** Practice in the topics without a flow of their own: build the whole combo on a fresh board. */
   const fromScratchPractice = () => mode === 'practise';
   const continuousTraining = () => mode === practiceModes(lesson().id).continued;
+  const restartTrainingOnFail = () => continuousTraining() || (fromScratchPractice() && lesson().id === 'cascade-single');
   const isTraining = () => isCascade() || fromScratchPractice() || mode === 'aftertriple' || mode === 'continued';
   // Normal Dennav speed whenever the player moves the rings; Slow is only for watching.
   const isSlow = () => mode !== 'donkey' && !isTraining() && (replaying || (slow && !playing()));
@@ -1159,7 +1160,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     const after = positionOf(g), o = outcome(list, after);
     const done = () => {
       shown = positionOf(g);
-      if (g.booched) { failTraining({ message: 'That drop booched.', cells: [before.entry.octant] }, continuousTraining()); return; }
+      if (g.booched) { failTraining({ message: 'That drop booched.', cells: [before.entry.octant] }, restartTrainingOnFail()); return; }
       if (setupTraining() && o.links.length) { failTraining({ message: 'A clear went off before the setup was ready.', cells: [] }, !pauseBuildOnFail); return; }
       if (mode === 'aftertriple') {
         if (o.charted !== null) {
@@ -1194,7 +1195,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       } else if (fromScratchPractice() && (o.charted !== null || setsOff(o))) {
         if (!lesson().accepts(o)) {
           const judged = judgeCombo(o, lesson().accepts, lesson().title);
-          failTraining(judged.kind === 'fail' ? { message: judged.message, cells: judged.cells } : { message: `That wasn’t ${lesson().title.toLowerCase()}.`, cells: [] });
+          failTraining(judged.kind === 'fail' ? { message: judged.message, cells: judged.cells } : { message: `That wasn’t ${lesson().title.toLowerCase()}.`, cells: [] }, restartTrainingOnFail());
           return;
         }
         recordAttempt(true);
