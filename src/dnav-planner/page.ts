@@ -127,9 +127,23 @@ export function showDnavPlanner(app: HTMLElement): void {
   timingTable.setAttribute('aria-label', 'Combo timings in seconds');
 
   const leave = numberInput('dp-leave', store.get('leave') ?? '0', 0, 200);
-  const leaveLabel = el('label', '', 'Enemies left');
+  const leaveLabel = el('label', '', 'Default');
   leaveLabel.htmlFor = leave.id;
   leave.addEventListener('input', () => { store.set('leave', leave.value); render(); });
+  const targetInputs = new Map<number, HTMLInputElement>();
+  const targetFields = [2, 3, 4, 5, 6].map((fray) => {
+    const input = numberInput(`dp-leave-${fray}`, store.get(`leave-${fray}`) ?? '', 0, 200);
+    input.setAttribute('aria-label', `Enemies left ${fray === 6 ? 'before the lair' : `before fray ${fray}`}`);
+    input.title = 'Blank uses Default';
+    input.addEventListener('input', () => { store.set(`leave-${fray}`, input.value); render(); });
+    targetInputs.set(fray, input);
+    const label = el('label', '', fray === 6 ? 'Lair' : `Fray ${fray}`);
+    label.htmlFor = input.id;
+    return el('div', 'dp-field', label, input);
+  });
+  const targets = el('fieldset', 'dp-targets',
+    el('legend', 'dp-label', 'Enemies left'),
+    el('div', 'dp-row', el('div', 'dp-field', leaveLabel, leave), ...targetFields));
 
   const compact = el('input');
   compact.type = 'checkbox';
@@ -152,25 +166,20 @@ export function showDnavPlanner(app: HTMLElement): void {
     el('p', 'dp-hint', 'Starting: fresh session or after a Booch. Consecutive: dirty board. Blank timings are not used.'),
     el('div', 'dp-check', compactLabel, within, ' s slower than the fastest'),
     // Last, so it's nearest the frays when a player scrolls back up mid-run.
-    el('div', 'dp-row', el('div', 'dp-field', deathsLabel, deathsGroup), el('div', 'dp-field', doneLabel, doneGroup), el('div', 'dp-field', leaveLabel, leave)),
+    targets,
+    el('div', 'dp-row', el('div', 'dp-field', deathsLabel, deathsGroup), el('div', 'dp-field', doneLabel, doneGroup)),
   );
   controls.setAttribute('aria-label', 'Settings');
 
   const frays = el('div', 'dp-frays');
-  // Keep the controls mounted while results change, so typing doesn't lose focus.
   const frayViews = [2, 3, 4, 5, 6].map((fray) => {
-    const input = numberInput(`dp-leave-${fray}`, store.get(`leave-${fray}`) ?? '', 0, 200);
-    input.setAttribute('aria-label', `Enemies left ${fray === 6 ? 'before the lair' : `before fray ${fray}`}`);
-    input.addEventListener('input', () => { store.set(`leave-${fray}`, input.value); render(); });
-    const label = el('label', '', 'Enemies left');
-    label.htmlFor = input.id;
     const heading = el('div', 'dp-fray-head',
-      el('h2', '', fray === 6 ? 'Before the lair' : `Before fray ${fray}`), el('div', 'dp-field', label, input));
+      el('h2', '', fray === 6 ? 'Before the lair' : `Before fray ${fray}`));
     const details = el('div', 'dp-fray-head');
     const options = el('div', 'dp-lines');
     const card = el('section', 'dp-fray', heading, details, options);
     frays.append(card);
-    return { fray, input, card, details, options };
+    return { fray, card, details, options };
   });
   const back = el('a', 'back', '← All puzzles');
   back.href = '#/';
@@ -210,7 +219,8 @@ export function showDnavPlanner(app: HTMLElement): void {
     const slack = Math.max(0, Number(within.value) || 0);
     frays.classList.toggle('compact', compact.checked);
     const generalLeave = Math.max(0, Number.parseInt(leave.value, 10) || 0);
-    for (const { fray, input, card, details, options } of frayViews) {
+    for (const { fray, card, details, options } of frayViews) {
+      const input = targetInputs.get(fray)!;
       input.placeholder = String(generalLeave);
       const enemiesLeft = input.value === '' ? generalLeave : Math.max(0, Number.parseInt(input.value, 10) || 0);
       const w = wave(crew, fray, deaths, enemiesLeft);

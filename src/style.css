@@ -2779,6 +2779,18 @@ a {
   gap: 4px;
 }
 
+.dp-targets {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.dp-targets legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
 .dp-field label,
 .dp-label {
   color: var(--muted);
