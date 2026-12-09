@@ -377,10 +377,28 @@ function rules(): HTMLElement {
     el('tbody', '', ...rows.map(([name, score, leaves]) =>
       el('tr', '', el('td', '', name), ...boards.map((b) => el('td', '', score(b))), el('td', '', boardName(leaves))))),
   );
+  const notation = el('table', 'dp-steps dp-values dp-notation',
+    el('thead', '', el('tr', '', el('th', '', 'Notation'), el('th', '', 'Meaning'))),
+    el('tbody', '', ...[
+      ['B', 'Booch (red)'], ['CS', 'Cascade single'], ['S', 'Finishing single'],
+      ['D', 'Double'], ['T', 'Triple'], ['Bg', 'Bingo'], ['Dk', 'Donkey'], ['V', 'Vegas'],
+      ['3T', '3 Triples'],
+    ].map(([symbol, meaning]) => {
+      const token = code(symbol);
+      if (symbol === 'B') token.classList.add('dp-booch');
+      return el('tr', '', el('td', '', token), el('td', '', meaning));
+    })));
   return el(
     'details',
     'dp-rules',
-    el('summary', '', 'How scoring works'),
+    el('summary', '', 'About this sheet'),
+    el('h3', '', 'Notation'),
+    el('div', 'dp-steps-wrap', notation),
+    p('A number before a move is how many to play: ', code('3T'), ' means 3 Triples.'),
+    p('In ', code('TB'), ' groups, the first number is the total number of clears, and the number in brackets is exactly how many are Bingos. ', code('2TB(1)'), ' means 1 Triple and 1 Bingo; ', code('3TB(1)'), ' means 2 Triples and 1 Bingo.'),
+    p('A mixed Triple/Bingo group can be played in any order. Order-sensitive openers stay separate. The step table and hover text retain the planned order.'),
+    p('Paired rows are one plan with alternative finishes. The highlighted Bingo can replace the highlighted Triple–Single finish when available.'),
+    el('h3', '', 'Scoring'),
     p('Every Dnav starts on a 1-2-1 board. Each clear leaves a 3-2-1 or a 4-2-1 board, and what the next clear scores depends on which board it’s played on.'),
     el('div', 'dp-steps-wrap', table),
     p('A Booch scores nothing and resets to a 3-2-1 board. Starting timings apply at the session start and after any Booch; consecutive timings apply after a scoring move, including a Booch from that dirty board. Bingo, Donkey and Vegas can be played directly or after a Booch.'),
