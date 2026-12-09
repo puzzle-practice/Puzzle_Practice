@@ -2,6 +2,7 @@
 // pirate can play to clear each Woodhallow werewolf wave, with what the werewolf bar reads after every move.
 import { BOOCH_BOARD, START_BOARD, TIME_FIELDS, TRIPLE_BOARD, lineName, mostWithin, plan, wave, type Line, type TimeId, type Times } from './plan';
 import { compactLine, shortMove } from './notation';
+import { addBingoFinishes, groupStrategies } from './strategies';
 
 const CREWS = Array.from({ length: 12 }, (_, i) => i + 1);
 const KEY = 'puzzle-practice:dnav-planner:';
@@ -234,7 +235,7 @@ export function showDnavPlanner(app: HTMLElement): void {
       input.placeholder = String(generalLeave);
       const enemiesLeft = input.value === '' ? generalLeave : Math.max(0, Number.parseInt(input.value, 10) || 0);
       const w = wave(crew, fray, deaths, enemiesLeft);
-      const lines = plan(w.need, times);
+      const lines = addBingoFinishes(plan(w.need, times), w.need, times, w.time);
       details.replaceChildren(
         meta(`${w.wolves.toFixed(2)}`, ` werewolves of Dnav (you fight ${w.shown.join(' or ')})`),
         meta(points(w.need), ` of ${points(w.total)} points ${enemiesLeft ? `to leave at most ${enemiesLeft}` : 'to clear'}`, true),
@@ -250,10 +251,11 @@ export function showDnavPlanner(app: HTMLElement): void {
             ? 'None of the moves you\u2019ve timed fit in the time.'
             : 'Enter how long your moves take above to see the fastest lines.'));
       } else {
-        lines.forEach((line, i) => {
-          if (line.t > w.time) return;
-          const card = lineCard(line, i === 0, fastest, w.total, w.time, short.checked);
-          card.hidden = compact.checked && line.t > fastest + slack;
+        groupStrategies(lines.filter((line) => line.t <= w.time)).forEach(({ line, bingo, sharedSteps }, i) => {
+          const card = bingo
+            ? branchCard(line, bingo, sharedSteps, fastest, w.total, w.time, short.checked)
+            : lineCard(line, i === 0, fastest, w.total, w.time, short.checked);
+          card.hidden = compact.checked && Math.min(line.t, bingo?.t ?? Infinity) > fastest + slack;
           options.append(card);
         });
       }
@@ -267,30 +269,56 @@ function meta(value: string, rest: string, extra = false): HTMLElement {
   return el('span', `dp-meta${extra ? ' extra' : ''}`, el('b', '', value), rest);
 }
 
-function lineLabel(line: Line, short: boolean): HTMLElement {
+function lineLabel(line: Line, short: boolean, branchAt?: number): HTMLElement {
   const full = lineName(line);
   const label = el('span', 'dp-line-name');
   label.title = full;
   label.setAttribute('aria-label', full);
-  const parts = short && line.steps.length ? compactLine(line)
-    : full.split(', ').map((text) => ({ text, title: text, booch: text === 'Booch' }));
-  parts.forEach((part, i) => {
-    if (i) label.append(short ? ' ' : ', ');
-    const token = el('span', `dp-move${part.booch ? ' dp-booch' : ''}`, part.text);
-    token.title = short ? `${part.title}. Planned order: ${full}` : part.title;
-    label.append(token);
-  });
+  const append = (target: HTMLElement, start: number, stop: number) => {
+    const text = lineName({ ...line, steps: line.steps.slice(start, stop) });
+    const parts = short && line.steps.length ? compactLine(line, start, stop)
+      : text.split(', ').map((text) => ({ text, title: text, booch: text === 'Booch' }));
+    parts.forEach((part, i) => {
+      if (i) target.append(short ? ' ' : ', ');
+      const token = el('span', `dp-move${part.booch ? ' dp-booch' : ''}`, part.text);
+      token.title = short ? `${part.title}. Planned order: ${full}` : part.title;
+      target.append(token);
+    });
+  };
+  if (branchAt !== undefined) {
+    if (branchAt > 0) {
+      const shared = el('span', 'dp-branch-shared');
+      append(shared, 0, branchAt);
+      label.append(shared, short ? ' ' : ', ');
+    }
+    const tail = el('span', 'dp-branch-tail');
+    append(tail, branchAt, line.steps.length);
+    label.append(tail);
+  } else {
+    append(label, 0, line.steps.length);
+  }
   return label;
 }
 
-function lineCard(line: Line, best: boolean, fastest: number, total: number, time: number, short: boolean): HTMLElement {
+function branchCard(fallback: Line, bingo: Line, shared: number, fastest: number, total: number, time: number, short: boolean): HTMLElement {
+  const card = el('div', `dp-line dp-branches${fallback.special || bingo.special ? ' special' : ''}${Math.min(fallback.t, bingo.t) === fastest ? ' best' : ''}`);
+  for (const [line, condition] of [[fallback, 'Otherwise'], [bingo, 'If available']] as const) {
+    const row = lineCard(line, line.t === fastest, fastest, total, time, short, shared);
+    row.className = 'dp-branch-row';
+    row.prepend(el('span', 'dp-branch-condition', condition));
+    card.append(row);
+  }
+  return card;
+}
+
+function lineCard(line: Line, best: boolean, fastest: number, total: number, time: number, short: boolean, branchAt?: number): HTMLElement {
   const tag = best
     ? el('span', 'dp-tag fast', `Fastest, ${mmss(line.t)}`)
     : el('span', 'dp-tag', `${mmss(line.t)}, ${line.t - fastest} s slower`);
   return el(
     'div',
     `dp-line${best ? ' best' : ''}${line.special ? ' special' : ''}`,
-    el('div', 'dp-line-top', lineLabel(line, short), tag),
+    el('div', 'dp-line-top', lineLabel(line, short, branchAt), tag),
     stepsTable(line, total, short),
     el('div', `dp-spare ${leftClass(time - line.t)}`, `Done at ${mmss(line.t)} with ${mmss(time - line.t)} left`),
   );

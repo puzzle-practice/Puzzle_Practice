@@ -20,17 +20,17 @@ export interface NotationPart {
 }
 
 /** Compact counts, with mixed Triple/Bingo runs grouped only where their order is interchangeable. */
-export function compactLine(line: Line): NotationPart[] {
+export function compactLine(line: Line, start = 0, stop = line.steps.length): NotationPart[] {
   const parts: NotationPart[] = [];
   const add = (move: string, count: number) => {
     parts.push({ text: `${count > 1 ? count : ''}${shortMove(move)}`,
       title: `${count} ${move}${count > 1 ? (move === 'Vegas' ? 'es' : 's') : ''}`, booch: move === 'Booch' });
   };
   const mixed = (move: string) => move === 'Triple' || move === 'Bingo';
-  for (let i = 0; i < line.steps.length;) {
+  for (let i = start; i < stop;) {
     const move = line.steps[i].move;
     let end = i + 1;
-    while (end < line.steps.length && (mixed(move) ? mixed(line.steps[end].move) : line.steps[end].move === move)) end++;
+    while (end < stop && (mixed(move) ? mixed(line.steps[end].move) : line.steps[end].move === move)) end++;
     const run = line.steps.slice(i, end);
     let bingos = run.filter((s) => s.move === 'Bingo').length;
     let count = run.length;

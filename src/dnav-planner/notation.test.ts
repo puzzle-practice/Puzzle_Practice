@@ -43,5 +43,6 @@ describe('compact dnav notation', () => {
     expect(text('Bingo', 'Bingo')).toBe('2Bg');
     expect(text('Vegas', 'Vegas')).toBe('2V');
     expect(compactLine(line())).toEqual([]);
+    expect(compactLine(line('Donkey', 'Triple', 'Bingo'), 1).map((p) => p.text)).toEqual(['2TB(1)']);
   });
 });
