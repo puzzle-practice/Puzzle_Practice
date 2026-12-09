@@ -2061,6 +2061,89 @@ describe('Swordfight knockout messages', () => {
 describe('Navigation input during a move', () => {
   const key = (k: string): InputEvent => ({ type: 'keydown', key: k });
 
+  const reviewCases = [
+    ['plan', 'vertical-triple'], ['build', 'vertical-triple'], ['finish', 'vertical-triple'],
+    ['donkeyring', 'donkey'], ['donkeybase', 'donkey'], ['donkeylayer', 'donkey'],
+    ['r3fill', 'top-double'], ['r3stack', 'drop-in-vertical'], ['r3build', 'top-double'],
+    ['cascade-open', 'cascade-single'], ['cascade-setup', 'cascade-single'],
+    ['practise', 'cascade-single'], ['practise', 'top-double'], ['continued', 'top-double'],
+    ['cascade-practice', 'cascade-single'], ['aftertriple', 'vertical-triple'],
+    ['donkey', 'donkey'], ['donkey', 'vegas'],
+  ] as const;
+  it.each(reviewCases.flatMap(([mode, topic]) => [false, true].map(enabled => ({ mode, topic, enabled }))))(
+    '$topic/$mode respects Review mistakes=$enabled without double-counting failures', async ({ mode, topic, enabled }) => {
+      const engine = await import('./dennav-tutorial/engine');
+      const { LESSONS } = await import('./dennav-tutorial/lessons');
+      const { MistakeReview } = await import('./dennav-tutorial/mistake-review');
+      const positions = vi.spyOn(engine, 'positionOf');
+      const pauses = vi.spyOn(MistakeReview.prototype, 'pause');
+      const store = new Store('dennav-tutorial');
+      store.set('lesson', topic); store.set('mode', mode); store.set('reviewMistakes', enabled);
+      const { panel, buttons, toggles, toggleValues, buttonStates } = panelHarness();
+      let now = 0;
+      vi.stubGlobal('document', anyNode());
+      const canvas = { after() {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }), width: 450, height: 600, style: {} };
+      const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, k) => k === 'ctx' || k === 'canvas' ? target[k] : () => ({ width: 0, height: 0 }) });
+      const factory = (await import('./dennav-tutorial/index')).default;
+      const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
+      expect(toggleValues.get('Settings:Practice:Review mistakes')!()).toBe(enabled);
+      const settle = () => { for (let i = 0; i < 160; i++) { now += 50; instance.frame([]); } };
+      if (mode === 'plan') {
+        for (const pos of [[280, 300], [264, 261], [225, 245]]) {
+          instance.frame([{ type: 'mousedown', button: 1, pos }, { type: 'mouseup', button: 1, pos }] as InputEvent[]);
+        }
+      } else {
+        const game = positions.mock.calls.at(-1)![0];
+        if (mode === 'donkey' || mode === 'aftertriple') {
+          if (mode === 'donkey') { instance.frame([key('space')]); settle(); }
+          const example = LESSONS.find((l) => l.id === (mode === 'donkey' ? 'top-triple' : 'cascade-single'))!.moments[0];
+          example.position.cells.forEach((colour, cell) => { game.board.cells[cell] = colour; });
+          game.targets = example.position.targets.map((t) => ({ ...t })); game.entry = { ...example.position.entry };
+          if (example.action.kind !== 'rotate') throw new Error('Expected a turn');
+          instance.frame([key(String(4 - example.action.ring))]);
+          instance.frame([key(example.action.clockwise ? 'arrowright' : 'arrowleft')]);
+        } else if (mode === 'donkeybase') {
+          game.board.cells.fill(-1); game.board.cells[engine.INNER * 8] = 0;
+          instance.frame([key('1'), key('arrowright')]); settle(); instance.frame([key('enter')]);
+        } else {
+          game.entry = { colour: 0, octant: 0 };
+          for (let ring = 0; ring < 4; ring++) game.board.cells[ring * 8] = ring;
+          // Build Ring 1 judges a booch immediately; the other drills fail the drop itself.
+          instance.frame([key('space')]);
+        }
+      }
+      settle();
+      const counted = !['plan', 'build', 'finish'].includes(mode);
+      const stats = () => store.get<import('./dennav-tutorial/practice-stats').ModeStats>(`practiceStats:${mode}:${topic}`, { current: null, history: [] });
+      if (counted) expect(stats().current).toMatchObject({ attempts: 1, fails: 1, passes: 0 });
+      if (enabled) {
+        if (mode === 'donkey') {
+          expect(buttonStates.get('Play:Donkey from a blank board:◀ Earlier')!.disabled!()).toBe(false);
+          instance.frame([key('arrowleft')]);
+          expect(buttonStates.get('Play:Donkey from a blank board:Later ▶')!.disabled!()).toBe(false);
+        } else {
+          expect(pauses).toHaveBeenCalledTimes(1);
+          const review = pauses.mock.contexts[0] as InstanceType<typeof MistakeReview>;
+          expect(review.active).toBe(true);
+          const end = review.at;
+          expect(end).toBeGreaterThan(1);
+          instance.frame([key('arrowleft')]);
+          expect(review.at).toBe(end - 1);
+          buttons.get('Play:Review mistake:Later ▶')!();
+          expect(review.at).toBe(end);
+          expect(review.active).toBe(true);
+        }
+        toggles.get('Settings:Practice:Review mistakes')!(false); settle();
+        expect(store.get('reviewMistakes', true)).toBe(false);
+        expect((pauses.mock.contexts[0] as InstanceType<typeof MistakeReview> | undefined)?.active ?? false).toBe(false);
+        if (counted) expect(stats().current).toMatchObject({ attempts: 1, fails: 1, passes: 0 });
+      } else {
+        expect(pauses).not.toHaveBeenCalled();
+        if (mode !== 'plan') expect(positions.mock.calls.at(-1)![0].finished).toBe(false);
+      }
+      positions.mockRestore(); pauses.mockRestore(); instance.dispose?.();
+    });
+
   it.each(['booch', 'single without a cascade'] as const)('fresh singles restart automatically after %s and count the failure once', async failure => {
     const { NavigationGame } = await import('./navigation/game');
     const engine = await import('./dennav-tutorial/engine');
@@ -2282,11 +2365,10 @@ describe('Navigation input during a move', () => {
     expect(createGame).toHaveBeenCalledTimes(1);
     playExample(wrongTopic);
     expect(stats().current).toMatchObject({ attempts: 2, passes: 1, fails: 1 });
-    // 4.6 keeps other kinds of combo when they preserve wilds; cascade practice still requires its own pattern.
-    const boards = mode === 'aftertriple' ? 1 : 2;
+    // Both practices restart on a failed chart when Review mistakes is off.
+    const boards = 2;
     expect(createGame).toHaveBeenCalledTimes(boards);
-    if (mode === 'aftertriple') expect(cascades.hasInnerWilds(positionOf(game))).toBe(true);
-    else {
+    {
       const failedGame = game;
       game = createGame.mock.results[1].value! as ReturnType<typeof triples.afterTripleGame>;
       expect(game).not.toBe(failedGame);

@@ -1,0 +1,30 @@
+import { expect, it } from 'vitest';
+import { act, clonePosition, gameAt, positionOf } from './engine';
+import { LESSONS } from './lessons';
+import { MistakeReview } from './mistake-review';
+
+it('retains the actual build, clear and falling-star states independently of the live game', () => {
+  const review = new MistakeReview();
+  const example = LESSONS.find((l) => l.id === 'vertical-triple')!.moments[0];
+  const game = gameAt(example.position, 42);
+  const before = positionOf(game);
+  const scenes = act(game, example.action);
+  const after = positionOf(game);
+  const expected = clonePosition(after);
+  review.move(before, 'turn ring 1', scenes, after, new Map());
+  review.pause(after, 'Wrong combo', [24]);
+  const end = review.at;
+  expect(review.current?.position).toEqual(expected);
+  expect(review.frames.some((f) => f.clearing.length > 0)).toBe(true);
+  expect(review.frames.some((f) => f.label === 'Stars fall in.')).toBe(true);
+  game.board.cells.fill(-1); game.targets.length = 0;
+  after.cells.fill(-1); before.cells.fill(-1); scenes[0].cells.fill(-1);
+  expect(review.current?.position).toEqual(expected);
+  review.step(-1000);
+  expect(review.current?.position).toEqual(example.position);
+  review.step(1000);
+  expect(review.at).toBe(end);
+  review.reset(expected);
+  expect(review.active).toBe(false);
+  expect(review.frames).toHaveLength(1);
+});

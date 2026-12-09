@@ -31,6 +31,7 @@ import { DONKEY_CHAIN, analyseBreak, breakFrames, donkeyGame, setsOff, targetsBe
 import { HoldScrub } from './hold-scrub';
 import { DrillAttempt } from './attempt';
 import { BoardTimer } from './board-timer';
+import { MistakeReview } from './mistake-review';
 import { statsChart } from './stats-chart';
 import { BAG_STARS, judgeDonkeyRing, starsDown } from './donkey-ring';
 import { dealBase, judgeBasePosition, judgeLayer2, layer2Warnings, scrambleBase, type DealtBase, type Turns } from './donkey-layers';
@@ -119,6 +120,9 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   const [images] = await Promise.all([Images.load(imageUrls), loadGameFont()]);
   const sounds = new SoundBank(soundUrls);
   const boardTimer = new BoardTimer();
+  const review = new MistakeReview();
+  let reviewMistakes = store.get<boolean>('reviewMistakes', false);
+  let failureNextAt = 0;
   window.addEventListener('pointerdown', unlockAudio);
   const ctx = screen.ctx;
   // The tutorial is a mode of Navigation: picking another mode goes back there with it chosen.
@@ -177,7 +181,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   /** Practice in the topics without a flow of their own: build the whole combo on a fresh board. */
   const fromScratchPractice = () => mode === 'practise';
   const continuousTraining = () => mode === practiceModes(lesson().id).continued;
-  const restartTrainingOnFail = () => continuousTraining() || (fromScratchPractice() && lesson().id === 'cascade-single');
   const isTraining = () => isCascade() || fromScratchPractice() || mode === 'aftertriple' || mode === 'continued';
   // Normal Dennav speed whenever the player moves the rings; Slow is only for watching.
   const isSlow = () => mode !== 'donkey' && !isTraining() && (replaying || (slow && !playing()));
@@ -383,6 +386,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     planPaintWith = null; planPainting = false;
     game = null; scenes = []; afterScenes = null; marks = []; arrowRing = null;
     shown = paintedPlan;
+    resetReview();
     captionText = `Board ${planBoard} · ${plansSolved} accepted`;
     status = planInstructions;
   }
@@ -393,10 +397,11 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     }
   }
   function paintPlanningCell(cell: number, colour = brush): void {
-    if (!paintedPlan || revealedPlan || planNextAt) return;
+    if (!paintedPlan || revealedPlan || planNextAt || review.active || failureNextAt) return;
     if (paintedPlan.cells[cell] === colour) return;
     planNotice = '';
     paintedPlan.cells[cell] = colour;
+    review.add(paintedPlan, colour === EMPTY ? 'Erase a star' : `Paint ${COLOUR_NAMES[colour].toLowerCase()}`);
     shown = paintedPlan;
     planCheck = checkPlan(paintedPlan);
     status = planCheck.message;
@@ -406,7 +411,10 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       plansSolved++;
       planNextAt = ticks() + 2000;
       captionText = `Accepted · ${planCheck.site!.wilded.length} targets turn wild`;
-    } else captionText = paintedPlan.cells.filter((c) => c !== EMPTY).length >= 3 ? planCheck.message.split('. ')[0] : `Board ${planBoard} · ${plansSolved} accepted`;
+    } else if (paintedPlan.cells.filter((c) => c !== EMPTY).length >= 3) {
+      planPaintWith = null; planPainting = false;
+      handleFailure({ message: planCheck.message, cells: [] });
+    } else captionText = `Board ${planBoard} · ${plansSolved} accepted`;
   }
   function paintPlanningAt(pos: [number, number], colour: number): void {
     const cell = cellAt(pos);
@@ -415,13 +423,14 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   function clearPlan(): void {
     if (!paintedPlan || planNextAt) return;
     paintedPlan.cells.fill(EMPTY); shown = paintedPlan;
+    resetReview();
     planPaintWith = null; planPainting = false;
     revealedPlan = null; planCheck = null; planNotice = ''; marks = []; status = planInstructions;
     revealedOptions = []; revealedAt = 0;
     captionText = `Board ${planBoard} · ${plansSolved} accepted`;
   }
   function revealPlan(): void {
-    if (!paintedPlan || planNextAt) return;
+    if (!paintedPlan || planNextAt || review.active) return;
     planNotice = '';
     planPaintWith = null; planPainting = false;
     if (revealedPlan) {
@@ -456,12 +465,10 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   }
 
   // --- Build Ring 1: normal drops/turns, ending at the three-star plan. ---
-  /** A fail always stays on the board that caused it until Space (retry), Enter (next) or R (new board). */
-  const pauseBuildOnFail = true;
   let buildBoard = 0, buildsSolved = 0, buildMoves = 0, buildSeed = 1;
   let buildStart: Position | null = null, buildOptions: PlanningOption[] = [];
   let strictness = store.get<Strictness>('buildStrictness', 'standard');
-  let buildStopped = false, buildFailed = false, buildResetPending = false, buildSubmitPending = false, buildNextAt = 0;
+  let buildStopped = false, buildFailed = false, buildSubmitPending = false, buildNextAt = 0;
   const buildInstructions = 'Build three ring 1 stars. Press Enter to submit.';
   // Show solution: accepted plans drawn faintly over the player's board. Only a view; it never completes the board.
   let buildSolutions: PlanningOption[] = [], buildSolutionAt = 0, buildSolutionShown = false;
@@ -508,10 +515,11 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     game = new NavigationGame(SETTINGS, buildSeed, undefined, opening());
     game.targets = buildStart.targets.map((t) => ({ ...t }));
     shown = positionOf(game);
+    resetReview();
     scenes = []; afterScenes = null; marks = []; arrowRing = null;
     lastMove = null; replaying = false; replayWanted = false;
     selected = INNER; buildMoves = 0; buildStopped = false; buildFailed = false; buildSolutionShown = false;
-    buildResetPending = false; buildSubmitPending = false; buildNextAt = 0;
+    buildSubmitPending = false; buildNextAt = 0;
     captionText = `Board ${buildBoard} · ${buildsSolved} built`;
     status = buildInstructions;
   }
@@ -521,9 +529,8 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     buildStopped = true; buildFailed = true; buildNextAt = 0;
     buildSubmitPending = false;
     marks = issue.cells.map((cell) => ({ cell, colour: PLAN_PROBLEM_OUTLINE }));
-    captionText = issue.message; status = pauseBuildOnFail ? `${issue.message} Space: retry · Enter: next.` : issue.message;
+    handleFailure(issue);
     if (FAIL_BUZZ) sounds.play('buzz', 0.6);
-    buildResetPending = !pauseBuildOnFail;
     syncPlanDetails(); draw(ticks());
   }
   function submitBuildPosition(): void {
@@ -566,7 +573,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     const g = game;
     const list = act(g, action);
     if (!list.length) {
-      if (g.booched) { shown = positionOf(g); captionText = 'Board booched'; status = 'Board booched. Press Enter to submit.'; }
+      if (g.booched) { failBuildPosition({ message: 'That drop booched.', cells: [g.entry.octant] }, positionOf(g)); return; }
       if (buildSubmitPending) judgeBuildPosition();
       return;
     }
@@ -598,6 +605,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     input.drain();
     game = finishGame(finishDeal);
     shown = positionOf(game);
+    resetReview();
     scenes = []; afterScenes = null; marks = []; arrowRing = null;
     lastMove = null; replaying = false; replayWanted = false;
     selected = TOP; finishMoves = 0; finishStopped = false; finishFailed = false; finishNextAt = 0;
@@ -608,8 +616,9 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     boardTimer.finish();
     shown = p; scenes = []; afterScenes = null;
     finishStopped = true; finishFailed = true;
+    finishNextAt = 0;
     marks = issue.cells.map((cell) => ({ cell, colour: PLAN_PROBLEM_OUTLINE }));
-    captionText = issue.message; status = `${issue.message} Space: retry · Enter: next.`;
+    handleFailure(issue);
     if (FAIL_BUZZ) sounds.play('buzz', 0.6);
     syncPlanDetails(); draw(ticks());
   }
@@ -649,7 +658,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   let lastMove: { before: Position; action: Action } | null = null;
   let replayWanted = false;
   function replayLast(): void {
-    if (!lastMove || !game || replaying) return;
+    if (!lastMove || !game || replaying || review.active) return;
     // Pressed while a move plays out: replay once it has finished.
     if (busy()) { replayWanted = true; return; }
     replayWanted = false;
@@ -687,8 +696,47 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   let statsView = store.get<StatsView>('statsView', 'table');
   if (!STATS_VIEWS.some((v) => v.value === statsView)) statsView = 'table';
   function act(g: NavigationGame, action: Action): Scene[] {
-    if (g === game) boardTimer.move();
-    return animateAction(g, action);
+    if (g !== game) return animateAction(g, action);
+    boardTimer.move();
+    const before = positionOf(g);
+    const list = animateAction(g, action);
+    if (list.length || g.booched) {
+      const after = positionOf(g);
+      review.move(before, moveText(action, before.entry), list, after, captionsFor(outcome(list, after)));
+    }
+    return list;
+  }
+
+  function resetReview(): void {
+    review.reset(shown); failureNextAt = 0;
+  }
+  function handleFailure(issue: BuildIssue): void {
+    stopScenes();
+    clearNotice = null;
+    captionText = issue.message; status = reviewMistakes ? `${issue.message} Space: retry · Enter: next.` : '';
+    if (reviewMistakes) {
+      failureNextAt = 0;
+      review.pause(shown, issue.message, issue.cells);
+      showReview();
+    } else failureNextAt = ticks() + 1;
+  }
+  function showReview(): void {
+    const frame = review.current;
+    if (!review.active || !frame) return;
+    stopScenes();
+    shown = frame.position; arrowRing = null;
+    marks = frame.clearing.map((cell) => ({ cell, colour: PLAN_PROBLEM_OUTLINE }));
+    captionText = `${frame.label} (${review.at + 1} / ${review.frames.length})`;
+  }
+  function stepReview(by: number): void {
+    review.step(by); showReview();
+  }
+  function retryMistake(): void {
+    if (mode === 'plan') clearPlan();
+    else if (isTraining()) resetTraining();
+    else if (mode === 'build') resetBuildPosition();
+    else if (mode === 'finish') resetFinish();
+    else setupDrill()?.retry();
   }
   /** The constellation freshly dealt practice and build boards start from: 3/2/1 (mid-game) or the game's 1/2/1 opening. */
   type StartingBoard = '321' | '121';
@@ -833,6 +881,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     game = nextGame;
     if (position) loadBoard(game, { rings: RINGS, ...position });
     shown = positionOf(game);
+    resetReview();
     stopScenes(); marks = []; arrowRing = null; selected = ring;
     attempt.reset(); status = '';
   }
@@ -840,7 +889,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     if (game) shown = positionOf(game);
     stopScenes(); attempt.finish(false);
     marks = cells.map((cell) => ({ cell, colour: PLAN_PROBLEM_OUTLINE }));
-    captionText = message; status = `${message} Space: retry · Enter: next.`;
+    handleFailure({ message, cells });
     if (FAIL_BUZZ) sounds.play('buzz', 0.6);
   }
 
@@ -1114,29 +1163,30 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     trainingHistory = [...trainingRetryActions];
     trainingInitial = positionOf(game);
     shown = positionOf(game);
+    resetReview();
     stopScenes(); marks = []; arrowRing = null; lastMove = null;
     selected = mode === 'cascade-setup' || mode === 'cascade-practice' ? MIDDLE : INNER;
     trainingMoves = 0; trainingStopped = false; trainingFailed = false;
     trainingSubmitPending = false; trainingNextAt = 0;
     captionText = ''; status = '';
   }
-  function failTraining(issue: BuildIssue, reset = false): void {
+  function failTraining(issue: BuildIssue): void {
     if (trainingStopped) return;
     if (game) shown = positionOf(game);
     stopScenes(); trainingStopped = true; trainingFailed = true; trainingSubmitPending = false;
     marks = issue.cells.map((cell) => ({ cell, colour: PLAN_PROBLEM_OUTLINE }));
     captionText = issue.message;
-    status = reset ? '' : `${issue.message} Space: retry · Enter: next.`;
     if (FAIL_BUZZ) sounds.play('buzz', 0.6);
     recordAttempt(false);
-    trainingNextAt = reset ? ticks() + 1 : 0;
+    trainingNextAt = 0;
+    handleFailure(issue);
   }
   function submitTraining(): void {
     if (!game || trainingStopped || !setupTraining()) return;
     if (busy()) { trainingSubmitPending = true; return; }
     trainingSubmitPending = false;
     const checked = checkCascadeSetup(positionOf(game), mode === 'cascade-open');
-    if (checked.kind === 'failed') { failTraining(checked.issue, !pauseBuildOnFail); return; }
+    if (checked.kind === 'failed') { failTraining(checked.issue); return; }
     trainingStopped = true;
     recordAttempt(true);
     trainingNextAt = ticks() + 1;
@@ -1160,33 +1210,36 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     const after = positionOf(g), o = outcome(list, after);
     const done = () => {
       shown = positionOf(g);
-      if (g.booched) { failTraining({ message: 'That drop booched.', cells: [before.entry.octant] }, restartTrainingOnFail()); return; }
-      if (setupTraining() && o.links.length) { failTraining({ message: 'A clear went off before the setup was ready.', cells: [] }, !pauseBuildOnFail); return; }
+      if (g.booched) { failTraining({ message: 'That drop booched.', cells: [before.entry.octant] }); return; }
+      if (setupTraining() && o.links.length) { failTraining({ message: 'A clear went off before the setup was ready.', cells: [] }); return; }
       if (mode === 'aftertriple') {
         if (o.charted !== null) {
-          recordAttempt(o.charted >= 3);
+          if (o.charted < 3) { failTraining({ message: 'That wasn’t a triple or better.', cells: [] }); return; }
+          recordAttempt(true);
           boardTimer.arm(); trainingMoves = 0;
           trainingRetryActions = [...trainingHistory]; trainingInitial = positionOf(g);
+          review.reset(shown);
         }
         if (!hasInnerWilds(after) || !canBuildNextTriple(after.targets)) {
           if (o.charted !== null) {
             // The completed combo counts once; an unsuitable next layout just needs a new board.
             trainingStopped = true; trainingNextAt = ticks() + 1;
-          } else failTraining({ message: 'No room for another triple.', cells: [] }, true);
+          } else failTraining({ message: 'No room for another triple.', cells: [] });
         }
         return;
       }
       if (continuousTraining()) {
-        if (mode === 'cascade-practice' && !hasInnerWilds(after)) { failTraining({ message: 'Ring 1 lost its wilds.', cells: [] }, true); return; }
+        if (mode === 'cascade-practice' && !hasInnerWilds(after)) { failTraining({ message: 'Ring 1 lost its wilds.', cells: [] }); return; }
         if (o.charted !== null) {
           if (!lesson().accepts(o)) {
-            failTraining({ message: `That wasn’t ${lesson().title.toLowerCase()}.`, cells: [] }, true);
+            failTraining({ message: `That wasn’t ${lesson().title.toLowerCase()}.`, cells: [] });
             return;
           }
           recordAttempt(true);
           boardTimer.arm();
           trainingMoves = 0;
           trainingRetryActions = [...trainingHistory]; trainingInitial = positionOf(g);
+          review.reset(shown);
           if (['top-double', 'top-triple', 'drop-in-vertical'].includes(lesson().id)
             && !after.targets.some((t) => t.ring === TOP && !t.wild)) {
             trainingStopped = true; trainingNextAt = ticks() + 1;
@@ -1195,7 +1248,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       } else if (fromScratchPractice() && (o.charted !== null || setsOff(o))) {
         if (!lesson().accepts(o)) {
           const judged = judgeCombo(o, lesson().accepts, lesson().title);
-          failTraining(judged.kind === 'fail' ? { message: judged.message, cells: judged.cells } : { message: `That wasn’t ${lesson().title.toLowerCase()}.`, cells: [] }, restartTrainingOnFail());
+          failTraining(judged.kind === 'fail' ? { message: judged.message, cells: judged.cells } : { message: `That wasn’t ${lesson().title.toLowerCase()}.`, cells: [] });
           return;
         }
         recordAttempt(true);
@@ -1244,6 +1297,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     game = donkeyGame(donkeySeed, donkeyOpening);
     donkeyBreak = null; sceneMarks = null; donkeyHistory = []; donkeyFrames = null; frameAt = 0;
     shown = positionOf(game);
+    resetReview();
     scenes = []; afterScenes = null; replaying = false; marks = []; arrowRing = null; moves = 0; selected = RINGS - 1;
     captionText = '';
     status = '';
@@ -1296,6 +1350,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     game = g; donkeyHistory = history; donkeyBreak = null; donkeyEnded = false; donkeyFrames = null; frameAt = 0;
     donkeyRetryFrom = made + 1;
     shown = positionOf(g);
+    resetReview();
     scenes = []; afterScenes = null; marks = []; sceneMarks = null; arrowRing = null; clearNotice = null;
     captionText = '';
     status = `Carrying on from move ${made + 1}. This try isn't counted in your stats. ${newBoardKeyLabel()} starts a new board.`;
@@ -1311,6 +1366,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   function endDonkeyEarly(): void {
     if (!canEndEarly()) return;
     if (donkeyRetryFrom === null) recordAttempt(false);
+    if (!reviewMistakes) { newDonkey(true); return; }
     const now = positionOf(game!);
     const frames: BreakFrame[] = donkeyHistory.map((h, i) => ({ kind: 'move', position: h.before, move: i + 1, action: h.action, blame: [], targets: [], clearing: [] }));
     frames.push({ kind: 'end', position: now, blame: [], targets: [], clearing: [] });
@@ -1320,6 +1376,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     status = `Board ended here${donkeyRetryFrom === null ? ', counted as a fail' : ' (not counted)'}. The left and right arrows step through your build. Space carries on from the still you're on, without counting in your stats. ${newBoardKeyLabel()} starts a new board.`;
   }
   function endDonkey(before: Position, action: Action): void {
+    if (!reviewMistakes) { newDonkey(true); return; }
     const analysis = analyseBreak(before, action, donkeyGoal());
     donkeyBreak = { before, action, analysis };
     donkeyFrames = breakFrames(donkeyHistory, before, action, analysis);
@@ -1526,6 +1583,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     if (!current && arrowRing) drawArrow(arrowRing.ring, arrowRing.clockwise);
     // From scratch keeps the next star in view while a move plays out.
     if (!scene.incoming && ((isTraining() && !trainingStopped) || mode === 'donkey' || (mode === 'donkeyring' && !ring.stopped) || (mode === 'donkeylayer' && !stage.stopped) || (isR3() && !r3.stopped) || (mode === 'build' && !buildStopped) || (mode === 'finish' && !finishStopped)) && game && !game.finished) star(game.entry.colour, game.entry.octant, INCOMING_RADIUS);
+    if (review.active && mode !== 'plan') star(shown.entry.colour, shown.entry.octant, INCOMING_RADIUS);
     drawCaption(captionText);
     if (clearNotice) {
       const elapsed = now - clearNotice.at;
@@ -1581,7 +1639,8 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     renderText();
     stopScenes(); donkeyBreak = null; donkeyEnded = false;
     marks = []; status = ''; game = null; planNextAt = 0; planPaintWith = null; planPainting = false;
-    buildResetPending = false; buildSubmitPending = false; buildNextAt = 0; buildStopped = false; buildFailed = false; buildSolutionShown = false;
+    buildSubmitPending = false; buildNextAt = 0; buildStopped = false; buildFailed = false; buildSolutionShown = false;
+    review.reset(); failureNextAt = 0;
     // Every example shown is a fresh one, made from the topic's boards.
     if (mode === 'learn') newExample();
     else if (mode === 'plan') newPlan();
@@ -1624,10 +1683,15 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   const pointerCommands: string[] = [];
   let pointerFrame = 0;
   const disposePointer = mobileControls(screen, panel, navigationStore, () => ({
-    active: playing() && !(mode === 'donkey' && donkeyStopped()),
+    active: playing() && !review.active && !(mode === 'donkey' && donkeyStopped()),
     settling: busy(), painting: false, rings: RINGS, selected, board: game, frame: pointerFrame,
   }), (command) => pointerCommands.push(command));
   function pointerCommand(command: string): void {
+    if (review.active) {
+      if (command === 'ccw' || command === 'cw') stepReview(command === 'ccw' ? -1 : 1);
+      else if (command === 'drop') retryMistake();
+      return;
+    }
     if (!playing() || (mode === 'donkey' && donkeyStopped())) return;
     if (command === 'ccw' || command === 'cw') practiceMove({ kind: 'rotate', ring: selected, clockwise: command === 'cw' });
     else if (command === 'drop') practiceMove({ kind: 'drop' });
@@ -1652,6 +1716,10 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     // Deal a board from the new start in drills that deal fresh boards.
     if (mode !== 'learn' && !busy()) setMode(mode);
   }, { title: 'The constellation dealt boards start from: 3 targets in ring 1, 2 in ring 2 and 1 in ring 3, or the game’s opening 1-2-1' })
+    .toggle('Review mistakes', () => reviewMistakes, (on) => {
+      reviewMistakes = on; store.set('reviewMistakes', on);
+      if (!on && (review.active || (mode === 'donkey' && donkeyStopped()))) failureNextAt = ticks() + 1;
+    }, { title: 'Pause after a failure to step through your build and the clears' })
     .toggle('Show practice stats', () => showStats, (on) => { showStats = on; store.set('showPracticeStats', on); renderStats(); }, { title: 'Board timer, fail rate and times for setup drills and practice' })
     .select('Graph history', [{ value: 'sessions', label: 'Last X sessions' }, { value: 'attempts', label: 'Last X attempts' }] as { value: GraphHistory; label: string }[], () => graphHistory, (value) => {
       graphHistory = value; store.set('graphHistory', value); renderStats();
@@ -1671,6 +1739,11 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   learn.append(rowBreak());
   learn.button('Show board', () => showExample(example, exampleLabel), { title: 'Back to the board before the move' })
     .button(`New example (${newBoardKeyLabel()})`, newExample, { title: 'A fresh example of this combo' });
+  const mistakeControls = panel.group('Review mistake', { hidden: () => !review.active });
+  mistakeControls.button('◀ Earlier', () => stepReview(-1), { disabled: () => review.at === 0, title: 'Previous step (Left arrow)' })
+    .button('Later ▶', () => stepReview(1), { disabled: () => review.at >= review.frames.length - 1, title: 'Next step (Right arrow)' })
+    .button('Retry board', retryMistake)
+    .button('Next board', newBoardShortcut);
   learn.toggle('Slow', () => slow, (on) => { slow = on; store.set('slow', on); })
     .toggle('Highlights', () => ringChain, (on) => { ringChain = on; store.set('ringChain', on); if (!busy()) showExample(example, exampleLabel); }, { title: 'Before the move, ring the stars its clears will use' });
   learn.append(rowBreak());
@@ -1681,7 +1754,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   }, { disabled: () => !ringChain, title: 'All gold rings every chain star; Colour by link gives each clear its own colour; Next link only rings just the clear that comes next' });
   learn.append(linkLegend(), { hidden: () => !ringChain || highlight === 'gold' });
 
-  const planning = panel.group('Plan a vertical triple', { hidden: () => mode !== 'plan' });
+  const planning = panel.group('Plan a vertical triple', { hidden: () => mode !== 'plan' || review.active });
   planning.select('Paint', [...COLOUR_NAMES.map((label, value) => ({ value, label })), { value: EMPTY, label: 'Eraser' }], () => brush, (value) => { brush = value; }, { disabled: () => !!revealedPlan || !!planNextAt });
   planning.button('Show answer', revealPlan, { label: () => revealedPlan ? 'Hide answer' : 'Show answer', disabled: () => !!planNextAt })
     .button('Clear painting', clearPlan, { disabled: () => !!planNextAt })
@@ -1712,7 +1785,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   }
   addControls(planning);
 
-  const building = panel.group('Build Ring 1', { hidden: () => mode !== 'build' });
+  const building = panel.group('Build Ring 1', { hidden: () => mode !== 'build' || review.active });
   building.button('New board', () => newBuildPosition())
     .button('Retry board', resetBuildPosition)
     .button('Show solution', toggleBuildSolution, { label: () => buildSolutionShown ? 'Hide solution' : 'Show solution', title: 'Show an accepted ring 1 plan over your board' });
@@ -1723,7 +1796,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   building.button('Submit (Enter)', submitBuildPosition, { variant: 'primary', disabled: () => buildStopped || buildSubmitPending });
   addControls(building, true);
 
-  const finishing = panel.group('Finish the Combo', { hidden: () => mode !== 'finish' });
+  const finishing = panel.group('Finish the Combo', { hidden: () => mode !== 'finish' || review.active });
   finishing.button('New board', () => newFinish())
     .button('Retry board', resetFinish)
     .button('Show hint', toggleFinishHint, { label: () => finishHintShown ? 'Hide hint' : 'Show hint', title: 'Show the finished combo faintly over your board' });
@@ -1734,14 +1807,14 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   finishing.button('Replay last move slowly', replayLast, { disabled: () => !lastMove, title: 'Play your last move again, slowed down, to see what it set off' });
   addControls(finishing, true);
 
-  const ringGroup = panel.group('Build Ring 1', { hidden: () => mode !== 'donkeyring' });
+  const ringGroup = panel.group('Build Ring 1', { hidden: () => mode !== 'donkeyring' || review.active });
   ringGroup.button('New board', newDonkeyRing)
     .button('Retry board', () => resetDonkeyRing())
     .button('Submit (Enter)', submitDonkeyRing, { variant: 'primary', disabled: () => ring.stopped });
   addControls(ringGroup, true);
   addStats('donkeyring');
   for (const [drill, title] of [['donkeybase', 'Position the base'], ['donkeylayer', 'Build layer 2']] as const) {
-    const group = panel.group(title, { hidden: () => mode !== drill });
+    const group = panel.group(title, { hidden: () => mode !== drill || review.active });
     group.button('New board', newDonkeyStage)
       .button('Retry board', () => resetDonkeyStage())
       .button('Submit (Enter)', submitDonkeyStage, { variant: 'primary', disabled: () => stage.stopped });
@@ -1749,7 +1822,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     addStats(drill);
   }
   for (const [drill, title] of [['r3fill', 'Fill the targets'], ['r3stack', 'Stack the pair'], ['r3build', 'Build the combo']] as const) {
-    const group = panel.group(title, { hidden: () => mode !== drill });
+    const group = panel.group(title, { hidden: () => mode !== drill || review.active });
     group.button('New board', newR3).button('Retry board', () => resetR3());
     if (drill !== 'r3build') group.button('Submit (Enter)', submitR3, { variant: 'primary', disabled: () => r3.stopped });
     addControls(group, true);
@@ -1783,14 +1856,14 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   addStats('donkey');
 
   for (const [drill, title] of [['cascade-open', 'Build Ring 1 and a Drop-in'], ['cascade-setup', 'Prepare a Drop-in']] as const) {
-    const group = panel.group(title, { hidden: () => mode !== drill });
+    const group = panel.group(title, { hidden: () => mode !== drill || review.active });
     group.button('New board', newTraining).button('Retry board', resetTraining)
       .button('Submit (Enter)', submitTraining, { variant: 'primary', disabled: () => trainingStopped || trainingSubmitPending });
     addControls(group, true, drill);
     addStats(drill);
   }
   for (const drill of ['cascade-practice', 'practise', 'aftertriple', 'continued'] as const) {
-    const group = panel.group('Practice', { hidden: () => mode !== drill || !isTraining() });
+    const group = panel.group('Practice', { hidden: () => mode !== drill || !isTraining() || review.active });
     group.button(`New board (${newBoardKeyLabel()})`, newTraining)
       .button('Retry board', resetTraining);
     addControls(group, true, `${drill}-continuous`, false);
@@ -1803,7 +1876,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     const p = shown;
     const data = boardExport(p, {
       lesson: lesson().id, mode, feedback: status, selectedRing: RINGS - selected,
-      phase: isTraining() ? trainingFailed ? 'failed' : trainingStopped ? 'complete' : 'building'
+      phase: review.active ? 'failed' : isTraining() ? trainingFailed ? 'failed' : trainingStopped ? 'complete' : 'building'
         : mode === 'finish' ? finishFailed ? 'failed' : finishStopped ? 'complete' : 'building'
         : mode === 'build' ? buildFailed ? 'failed' : buildStopped ? 'complete' : 'building'
         : mode === 'donkey' ? donkeyStopped() ? 'failed' : 'building'
@@ -1853,6 +1926,16 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       for (const command of pointerCommands.splice(0)) pointerCommand(command);
       for (const event of events) {
         if (event.type === 'mouseup') scrub.stop();
+        if (event.type === 'keydown' && keyMatches(event.key, 'dennav-tutorial', 'newBoard', NEW_BOARD_KEY, NEW_BOARD_ALIASES)) { newBoardShortcut(); continue; }
+        if (review.active) {
+          if (event.type === 'keydown') {
+            if (key(event.key, 'ccw', 'arrowleft')) stepReview(-1);
+            else if (key(event.key, 'cw', 'arrowright')) stepReview(1);
+            else if (key(event.key, 'drop', 'space')) retryMistake();
+            else if (event.key === 'enter') newBoardShortcut();
+          }
+          continue;
+        }
         if (mode === 'plan') {
           const paintKey = event.type === 'keydown' || event.type === 'keyup'
             ? PLAN_PAINT_KEYS.find(({ id, defaultKey }) => key(event.key, id, defaultKey)) : undefined;
@@ -1865,7 +1948,6 @@ export default (async ({ screen, input, panel, store, ticks }) => {
           } else if (event.type === 'mouseup' && event.button === 1) planPainting = false;
           continue;
         }
-        if (event.type === 'keydown' && keyMatches(event.key, 'dennav-tutorial', 'newBoard', NEW_BOARD_KEY, NEW_BOARD_ALIASES)) { newBoardShortcut(); continue; }
         if (mode === 'donkey' && busy()) continue;
         if (event.type === 'keydown') {
           if (isTraining() && trainingStopped) {
@@ -1929,11 +2011,8 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       if (mode !== 'donkey' || busy()) scrub.stop();
       else scrub.tick(ticks());
       if (mode === 'plan' && planNextAt && ticks() >= planNextAt) newPlan();
-      if (mode === 'build') {
-        if (buildResetPending) {
-          const failure = status; newBuildPosition(); status = `Last fail: ${failure}`;
-        } else if (buildNextAt && ticks() >= buildNextAt) newBuildPosition();
-      }
+      if (failureNextAt && ticks() >= failureNextAt) newBoardShortcut();
+      if (mode === 'build' && buildNextAt && ticks() >= buildNextAt) newBuildPosition();
       if (mode === 'finish' && finishNextAt && ticks() >= finishNextAt) newFinish();
       if (isTraining() && trainingNextAt && ticks() >= trainingNextAt) newTraining();
       const drill = setupDrill();
