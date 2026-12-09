@@ -2966,6 +2966,14 @@ a {
   font-weight: 600;
 }
 
+.dp-move {
+  white-space: nowrap;
+}
+
+.dp-booch {
+  color: var(--dp-bad);
+}
+
 .dp-tag {
   padding: 2px 6px;
   border: 1px solid currentColor;

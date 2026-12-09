@@ -1,6 +1,7 @@
 // The Solo Dnav Planner page (#/dnav-planner): pick a crew size and move times, and see the fastest lines one
 // pirate can play to clear each Woodhallow werewolf wave, with what the werewolf bar reads after every move.
 import { BOOCH_BOARD, START_BOARD, TIME_FIELDS, TRIPLE_BOARD, lineName, mostWithin, plan, wave, type Line, type TimeId, type Times } from './plan';
+import { compactLine, shortMove } from './notation';
 
 const CREWS = Array.from({ length: 12 }, (_, i) => i + 1);
 const KEY = 'puzzle-practice:dnav-planner:';
@@ -155,6 +156,13 @@ export function showDnavPlanner(app: HTMLElement): void {
   within.addEventListener('input', () => { store.set('within', within.value); render(); });
   const compactLabel = el('label', 'dp-check', compact, 'Compact: hide the steps, and lines more than ');
   compactLabel.htmlFor = compact.id;
+  const short = el('input');
+  short.type = 'checkbox';
+  short.id = 'dp-short-notation';
+  short.checked = store.get('short-notation') === '1';
+  short.addEventListener('change', () => { store.set('short-notation', short.checked ? '1' : '0'); render(); });
+  const shortLabel = el('label', 'dp-check', short, 'Short notation');
+  shortLabel.htmlFor = short.id;
 
   const crewLabel = el('span', 'dp-label', 'Crew size');
   crewLabel.id = 'dp-crew-label';
@@ -165,6 +173,7 @@ export function showDnavPlanner(app: HTMLElement): void {
     timingTable,
     el('p', 'dp-hint', 'Starting: fresh session or after a Booch. Consecutive: dirty board. Blank timings are not used.'),
     el('div', 'dp-check', compactLabel, within, ' s slower than the fastest'),
+    shortLabel,
     // Last, so it's nearest the frays when a player scrolls back up mid-run.
     targets,
     el('div', 'dp-row', el('div', 'dp-field', deathsLabel, deathsGroup), el('div', 'dp-field', doneLabel, doneGroup)),
@@ -235,14 +244,14 @@ export function showDnavPlanner(app: HTMLElement): void {
       if (!lines.length || fastest > w.time) {
         const most = mostWithin(w.time, times);
         options.append(most
-          ? shortCard(most, w.total, w.need, w.time, enemiesLeft)
+          ? shortCard(most, w.total, w.need, w.time, enemiesLeft, short.checked)
           : el('p', 'dp-note', TIME_FIELDS.some(({ id }) => id !== 'booch' && (times[id] > 0 || (times.consecutive[id] ?? -1) > 0))
             ? 'None of the moves you\u2019ve timed fit in the time.'
             : 'Enter how long your moves take above to see the fastest lines.'));
       } else {
         lines.forEach((line, i) => {
           if (line.t > w.time) return;
-          const card = lineCard(line, i === 0, fastest, w.total, w.time);
+          const card = lineCard(line, i === 0, fastest, w.total, w.time, short.checked);
           card.hidden = compact.checked && line.t > fastest + slack;
           options.append(card);
         });
@@ -257,39 +266,58 @@ function meta(value: string, rest: string, extra = false): HTMLElement {
   return el('span', `dp-meta${extra ? ' extra' : ''}`, el('b', '', value), rest);
 }
 
-function lineCard(line: Line, best: boolean, fastest: number, total: number, time: number): HTMLElement {
+function lineLabel(line: Line, short: boolean): HTMLElement {
+  const full = lineName(line);
+  const label = el('span', 'dp-line-name');
+  label.title = full;
+  label.setAttribute('aria-label', full);
+  const parts = short && line.steps.length ? compactLine(line)
+    : full.split(', ').map((text) => ({ text, title: text, booch: text === 'Booch' }));
+  parts.forEach((part, i) => {
+    if (i) label.append(short ? ' ' : ', ');
+    const token = el('span', `dp-move${part.booch ? ' dp-booch' : ''}`, part.text);
+    token.title = short ? `${part.title}. Planned order: ${full}` : part.title;
+    label.append(token);
+  });
+  return label;
+}
+
+function lineCard(line: Line, best: boolean, fastest: number, total: number, time: number, short: boolean): HTMLElement {
   const tag = best
     ? el('span', 'dp-tag fast', `Fastest, ${mmss(line.t)}`)
     : el('span', 'dp-tag', `${mmss(line.t)}, ${line.t - fastest} s slower`);
   return el(
     'div',
     `dp-line${best ? ' best' : ''}${line.special ? ' special' : ''}`,
-    el('div', 'dp-line-top', el('span', 'dp-line-name', lineName(line)), tag),
-    stepsTable(line, total),
+    el('div', 'dp-line-top', lineLabel(line, short), tag),
+    stepsTable(line, total, short),
     el('div', `dp-spare ${leftClass(time - line.t)}`, `Done at ${mmss(line.t)} with ${mmss(time - line.t)} left`),
   );
 }
 
 /** A wave that can't be cleared in time: the most points one pirate can score before the Dnav ends. */
-function shortCard(line: Line, total: number, need: number, time: number, enemiesLeft: number): HTMLElement {
+function shortCard(line: Line, total: number, need: number, time: number, enemiesLeft: number, short: boolean): HTMLElement {
   const left = Math.max(0, total - line.pts);
   const wolvesLeft = Math.floor(left / 200 + 0.5);
   return el(
     'div',
     'dp-line short',
-    el('div', 'dp-line-top', el('span', 'dp-line-name', lineName(line)), el('span', 'dp-tag late', `Can’t ${enemiesLeft ? 'reach target' : 'clear'} in ${mmss(time)}`)),
-    stepsTable(line, total),
+    el('div', 'dp-line-top', lineLabel(line, short), el('span', 'dp-tag late', `Can’t ${enemiesLeft ? 'reach target' : 'clear'} in ${mmss(time)}`)),
+    stepsTable(line, total, short),
     el('div', 'dp-spare short', `Most in ${mmss(time)}: ${points(line.pts)} points, ${points(need - line.pts)} short. The bar ends at ${(100 * left / total).toFixed(0)}% with ${wolvesLeft} ${wolvesLeft === 1 ? 'werewolf' : 'werewolves'} left.`),
   );
 }
 
-function stepsTable(line: Line, total: number): HTMLElement {
+function stepsTable(line: Line, total: number, short: boolean): HTMLElement {
   const rows = line.steps.map((step) => {
     const left = Math.max(0, total - step.pts);
+    const move = el('td', step.move === 'Booch' ? 'dp-booch' : '',
+      short ? shortMove(step.move) + (step.what.match(/ \d+$/)?.[0] ?? '') : step.what);
+    move.title = step.what;
     return el(
       'tr',
       '',
-      el('td', '', step.what),
+      move,
       el('td', '', mmss(step.t)),
       el('td', '', points(step.pts)),
       el('td', '', `${(100 * left / total).toFixed(0)}%`),
