@@ -2061,6 +2061,44 @@ describe('Swordfight knockout messages', () => {
 describe('Navigation input during a move', () => {
   const key = (k: string): InputEvent => ({ type: 'keydown', key: k });
 
+  it.each(['booch', 'single without a cascade'] as const)('fresh singles restart automatically after %s and count the failure once', async failure => {
+    const { NavigationGame } = await import('./navigation/game');
+    const engine = await import('./dennav-tutorial/engine');
+    const drops = vi.spyOn(NavigationGame.prototype, 'drop');
+    const positions = vi.spyOn(engine, 'positionOf');
+    const store = new Store('dennav-tutorial');
+    store.set('lesson', 'cascade-single'); store.set('mode', 'practise');
+    const { panel } = panelHarness();
+    let now = 0;
+    vi.stubGlobal('document', anyNode());
+    const canvas = { after() {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }), width: 450, height: 600, style: {} };
+    const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, k) => k === 'ctx' || k === 'canvas' ? target[k] : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./dennav-tutorial/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
+    const settle = () => { for (let i = 0; i < 100; i++) { now += 50; instance.frame([]); } };
+    instance.frame([key('space')]); settle();
+    const game = drops.mock.contexts.at(-1)! as InstanceType<typeof NavigationGame>;
+    game.board.cells.fill(-1);
+    if (failure === 'booch') {
+      game.entry = { colour: 0, octant: 0 };
+      for (let ring = 0; ring < 4; ring++) game.board.cells[ring * 8] = ring;
+    } else {
+      game.board.cells[engine.INNER * 8] = 0;
+      game.targets = [{ ring: engine.INNER, octant: 0, colour: 0, wild: false }];
+      game.entry = { colour: 2, octant: 3 };
+    }
+    instance.frame([key('space')]); settle();
+    expect(positions.mock.results.at(-1)!.value.cells.every((c: number) => c === -1)).toBe(true);
+    const stats = () => store.get<import('./dennav-tutorial/practice-stats').ModeStats>('practiceStats:practise:cascade-single', { current: null, history: [] });
+    expect(stats().current).toMatchObject({ attempts: 1, fails: 1, passes: 0 });
+    instance.frame([key('space')]); settle();
+    expect(drops.mock.contexts.at(-1)).not.toBe(game);
+    expect(positions.mock.results.at(-1)!.value.cells.filter((c: number) => c !== -1)).toHaveLength(1);
+    expect(stats().current).toMatchObject({ attempts: 1, fails: 1, passes: 0 });
+    positions.mockRestore(); drops.mockRestore();
+    instance.dispose?.();
+  });
+
   it('starts tutorial timing on rotation or drop, ignores ring selection and saves the frozen time', async () => {
     let now = 1000;
     const date = vi.spyOn(Date, 'now').mockImplementation(() => now);
