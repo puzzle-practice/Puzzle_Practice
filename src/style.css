@@ -3052,7 +3052,8 @@ a {
 }
 
 .dp-frays.compact .dp-steps-wrap,
-.dp-frays.compact .dp-meta.extra {
+.dp-frays.compact .dp-meta.extra,
+.dp-frays.compact.short-notation .dp-fray-meta {
   display: none;
 }
 

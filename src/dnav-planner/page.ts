@@ -184,7 +184,7 @@ export function showDnavPlanner(app: HTMLElement): void {
   const frayViews = [2, 3, 4, 5, 6].map((fray) => {
     const heading = el('div', 'dp-fray-head',
       el('h2', '', fray === 6 ? 'Before the lair' : `Before fray ${fray}`));
-    const details = el('div', 'dp-fray-head');
+    const details = el('div', 'dp-fray-head dp-fray-meta');
     const options = el('div', 'dp-lines');
     const card = el('section', 'dp-fray', heading, details, options);
     frays.append(card);
@@ -227,6 +227,7 @@ export function showDnavPlanner(app: HTMLElement): void {
     }
     const slack = Math.max(0, Number(within.value) || 0);
     frays.classList.toggle('compact', compact.checked);
+    frays.classList.toggle('short-notation', short.checked);
     const generalLeave = Math.max(0, Number.parseInt(leave.value, 10) || 0);
     for (const { fray, card, details, options } of frayViews) {
       const input = targetInputs.get(fray)!;
