@@ -22,7 +22,11 @@ export const LESSON_NOTES: Record<string, LessonNotes> = {
     tips: ['I first look at ring 2: does it already match in a certain orientation? Then I look at ring 1: does it have any pairs already? Can I line these rings up without clearing anything? If not, which piece should I prioritise clearing?'],
   },
   'cascade-single:cascade-practice': {
-    about: ['Now do the same as in lesson 3, and then finish matching ring 3 to complete the clear!'],
+    about: ['Practise the full combo using the stars and wild targets left by the previous clear.'],
+    tips: [],
+  },
+  'cascade-single:practise': {
+    about: ['Practise the full combo from an empty board.'],
     tips: [],
   },
   'vertical-triple:learn': {
@@ -71,4 +75,6 @@ export const LESSON_NOTES: Record<string, LessonNotes> = {
   },
 };
 
-export const notesFor = (lesson: string, mode: string): LessonNotes | undefined => LESSON_NOTES[`${lesson}:${mode}`];
+export const notesFor = (lesson: string, mode: string): LessonNotes | undefined => mode === 'continued'
+  ? { about: ['Practise the full combo using the stars and wild targets left by the previous clear.'], tips: [] }
+  : LESSON_NOTES[`${lesson}:${mode}`];

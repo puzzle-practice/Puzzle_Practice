@@ -167,7 +167,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'donkey',
-    title: 'Fresh Donkey',
+    title: 'Donkey',
     intro: [
       'Stars drop in bags of two of each of the five colours, so ring 1 is built as three pairs side by side, with the two leftover colours next to each other: A A B B C C D E.',
       'The other D and E go in ring 2, in the same order but one apart, so one turn of ring 2 lines its D up over ring 1\'s D without putting its E over ring 1\'s E. D is the colour you break; E is the one you don\'t, and it must not clear by accident.',
@@ -194,7 +194,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'vegas',
-    title: 'Fresh Vegas',
+    title: 'Vegas',
     intro: [
       'A vegas is the donkey idea taken one link further: the constellation has to wait until the sixth link to chart.',
       'That means no target may complete early. In the example board, suppose the ring 2 star that turns into the orange target were orange: that target would be filled correctly before the chain began, so the constellation would chart at link 5 as a donkey, with the yellow ring 1 clear coming after it.',
