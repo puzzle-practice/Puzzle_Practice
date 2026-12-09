@@ -7,7 +7,7 @@ describe('Solo Dnav Planner', () => {
   it('sizes waves from the crew, with a minimum pack of four', () => {
     const w = wave(1, 2);
     expect(w.wolves).toBeCloseTo(4 * 1.3 * 0.6);
-    expect(w.need).toBeCloseTo(w.total - 100);
+    expect(w.need).toBe(Math.floor(w.total - 100) + 1);
     expect(w.time).toBe(120);
     expect(wave(1, 3).time).toBe(300);
     expect(wave(1, 2)).toEqual(wave(4, 2));
@@ -25,7 +25,10 @@ describe('Solo Dnav Planner', () => {
 
   it('scores a Booch-donkey off a Booch board, adding the Booch time', () => {
     const [line] = plan(600, { ...DEFAULTS, triple: -1, single: -1 });
-    expect(line.steps).toEqual([{ what: 'Booch-donkey', move: 'Booch-donkey', t: 60, pts: 625 }]);
+    expect(line.steps).toEqual([
+      { what: 'Booch', move: 'Booch', t: 9, pts: 0 },
+      { what: 'Donkey', move: 'Donkey', t: 60, pts: 625 },
+    ]);
   });
 
   it('names lines the way Gizmo names its strategies', () => {
@@ -51,7 +54,8 @@ describe('Solo Dnav Planner', () => {
     expect(line.pts).toBe(71 + 125 + 125);
     expect(mostWithin(50, slow)).toBeNull();
     // A finishing single can end the time, but nothing comes after it.
-    expect(mostWithin(300, { ...slow, cascade: -1, single: 100 })!.steps.map((s) => s.t)).toEqual([100]);
+    expect(mostWithin(300, { ...slow, cascade: -1, single: 100 })).toBeNull();
+    expect(mostWithin(120, { ...slow, single: 20 })!.steps.map((s) => s.t)).toEqual([100, 120]);
   });
 
   it('leaves out a line that only adds a Booch to a faster one', () => {
@@ -64,12 +68,73 @@ describe('Solo Dnav Planner', () => {
   it('counts a cascade single and a finishing single as the same clear', () => {
     const times: Times = { ...DEFAULTS, cascade: 25, triple: -1 };
     const lines = plan(wave(4, 3).need, times);
-    const singlesAndDonkeys = lines.filter((l) => l.steps.every((s) => ['Booch-donkey', 'Single', 'Cascade single'].includes(s.move)));
+    const singlesAndDonkeys = lines.filter((l) => l.steps.every((s) => ['Donkey', 'Single', 'Cascade single', 'Booch'].includes(s.move)));
     const keys = singlesAndDonkeys.map((l) => l.steps.filter((s) => s.move !== 'Booch').map((s) => (s.move === 'Cascade single' ? 'Single' : s.move)).sort().join());
     expect(new Set(keys).size).toBe(keys.length);
   });
 
   it('has nothing to offer when no move is timed', () => {
     expect(plan(1000, { booch: -1, single: -1, cascade: -1, double: -1, triple: -1, bingo: -1, donkey: -1, vegas: -1 })).toEqual([]);
+  });
+
+  it('reduces the target for enemies left, allowing faster lines to remove extra wolves', () => {
+    const w = wave(5, 2, 0, 1);
+    expect(w.need).toBe(wave(5, 2).need - 200);
+    const [line] = plan(w.need, { ...DEFAULTS, triple: -1, single: -1, donkey: -1, vegas: 20 });
+    expect(line.pts).toBe(750);
+    expect(Math.round(Math.max(0, w.total - line.pts) / 200)).toBe(0);
+    expect(line.t).toBe(29);
+  });
+
+  it('requires no moves when the wave is already below the target', () => {
+    const w = wave(4, 2, 0, 4);
+    const [line] = plan(w.need, DEFAULTS);
+    expect(line.t).toBe(0);
+    expect(line.steps).toEqual([]);
+    expect(lineName(line)).toBe('No Dnav needed');
+  });
+
+  it('uses starting then consecutive timings for direct Donkey–Single', () => {
+    const times: Times = { booch: -1, single: -1, cascade: -1, double: -1, triple: -1, bingo: -1, donkey: 20, vegas: -1,
+      consecutive: { single: 7, donkey: -1 } };
+    const [line] = plan(500, times);
+    expect(line.steps.map(({ move, t, pts }) => ({ move, t, pts }))).toEqual([
+      { move: 'Donkey', t: 20, pts: 355 },
+      { move: 'Single', t: 27, pts: 528 },
+    ]);
+    expect(mostWithin(27, times)).toEqual(line);
+  });
+
+  it.each([['bingo', 284], ['donkey', 355], ['vegas', 426]] as const)('allows a direct %s without a Booch', (id, pts) => {
+    const times: Times = { booch: -1, single: -1, cascade: -1, double: -1, triple: -1, bingo: -1, donkey: -1, vegas: -1, [id]: 10 };
+    const [line] = plan(pts, times);
+    expect(line.t).toBe(10);
+    expect(line.pts).toBe(pts);
+    expect(line.steps).toHaveLength(1);
+  });
+
+  it('uses the faster dirty-board Booch and returns to starting timings afterwards', () => {
+    const times: Times = { booch: 9, single: -1, cascade: -1, double: -1, triple: 10, bingo: -1, donkey: -1, vegas: -1,
+      consecutive: { booch: 2, triple: -1 } };
+    const [line] = plan(500, times);
+    expect(line.steps.map(({ move, t, pts }) => ({ move, t, pts }))).toEqual([
+      { move: 'Triple', t: 10, pts: 213 },
+      { move: 'Booch', t: 12, pts: 213 },
+      { move: 'Triple', t: 22, pts: 588 },
+    ]);
+    expect(mostWithin(22, times)).toEqual(line);
+  });
+
+  it('cannot use a finishing single at session start or immediately after a Booch', () => {
+    const times: Times = { booch: 9, single: 1, cascade: -1, double: -1, triple: -1, bingo: -1, donkey: -1, vegas: -1 };
+    expect(plan(50, times)).toEqual([]);
+    expect(mostWithin(300, times)).toBeNull();
+  });
+
+  it('does not use consecutive-only clears on the starting board', () => {
+    const times: Times = { booch: 9, single: -1, cascade: -1, double: -1, triple: -1, bingo: -1, donkey: -1, vegas: -1,
+      consecutive: { triple: 1 } };
+    expect(plan(200, times)).toEqual([]);
+    expect(mostWithin(300, times)).toBeNull();
   });
 });
