@@ -302,10 +302,9 @@ function lineLabel(line: Line, short: boolean, branchAt?: number): HTMLElement {
 
 function branchCard(fallback: Line, bingo: Line, shared: number, fastest: number, total: number, time: number, short: boolean): HTMLElement {
   const card = el('div', `dp-line dp-branches${fallback.special || bingo.special ? ' special' : ''}${Math.min(fallback.t, bingo.t) === fastest ? ' best' : ''}`);
-  for (const [line, condition] of [[fallback, 'Otherwise'], [bingo, 'If available']] as const) {
+  for (const line of [fallback, bingo]) {
     const row = lineCard(line, line.t === fastest, fastest, total, time, short, shared);
     row.className = 'dp-branch-row';
-    row.prepend(el('span', 'dp-branch-condition', condition));
     card.append(row);
   }
   return card;

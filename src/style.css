@@ -2985,11 +2985,6 @@ a {
   margin-top: 4px;
 }
 
-.dp-branch-condition {
-  color: var(--muted);
-  font-size: 11px;
-}
-
 .dp-branch-shared {
   color: var(--muted);
 }
