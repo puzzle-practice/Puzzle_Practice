@@ -2204,14 +2204,15 @@ describe('Navigation input during a move', () => {
     instance.dispose?.();
   });
 
-  it.each(['aftertriple', 'cascade-practice'] as const)('%s keeps the appropriate charged boards and restores the starting board when needed', async mode => {
+  it.each(['aftertriple', 'cascade-practice'] as const)('%s keeps the appropriate charged boards and counts retries', async mode => {
     const triples = await import('./dennav-tutorial/after-triple');
     const cascades = await import('./dennav-tutorial/cascade-single');
+    const practice = await import('./dennav-tutorial/practice');
     const topic = mode === 'aftertriple' ? 'vertical-triple' : 'cascade-single';
     const wrongTopic = mode === 'aftertriple' ? 'cascade-single' : 'vertical-triple';
     const { LESSONS } = await import('./dennav-tutorial/lessons');
     const { positionOf, INNER, MIDDLE, TOP } = await import('./dennav-tutorial/engine');
-    const createGame = mode === 'aftertriple' ? vi.spyOn(triples, 'afterTripleGame') : vi.spyOn(cascades, 'cascadeSetupGame');
+    const createGame = mode === 'aftertriple' ? vi.spyOn(triples, 'afterTripleGame') : vi.spyOn(practice, 'continuedGame');
     const store = new Store('dennav-tutorial');
     store.set('lesson', topic);
     store.set('mode', mode);
@@ -2223,7 +2224,6 @@ describe('Navigation input during a move', () => {
     const factory = (await import('./dennav-tutorial/index')).default;
     const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
     let game = createGame.mock.results[0].value! as ReturnType<typeof triples.afterTripleGame>;
-    let initial = positionOf(game);
     const stats = () => store.get<import('./dennav-tutorial/practice-stats').ModeStats>(`practiceStats:${mode}:${topic}`, { current: null, history: [] });
     const settle = () => { for (let i = 0; i < 200; i++) { now += 50; instance.frame([]); } };
     const playExample = (id: string) => {
@@ -2252,7 +2252,6 @@ describe('Navigation input during a move', () => {
       const failedGame = game;
       game = createGame.mock.results[1].value! as ReturnType<typeof triples.afterTripleGame>;
       expect(game).not.toBe(failedGame);
-      initial = positionOf(game);
     }
     if (mode === 'aftertriple') {
       // The light starting-board suggestion is not a limit during play.
@@ -2284,11 +2283,11 @@ describe('Navigation input during a move', () => {
     expect(game.board.cells.every((c) => c === -1)).toBe(true);
     expect(stats().current).toMatchObject({ attempts: 2 });
     expect(createGame).toHaveBeenCalledTimes(boards);
-    // Retry restores the initial position and its stream, while the abandoned attempt fails once.
+    // Abandoning the injected attempt through Retry fails it once. Board restoration is tested below
+    // with real inputs, since these fixtures replace the game state outside the tutorial's move history.
     buttons.get('Play:Practice:Retry board')!();
     expect(createGame).toHaveBeenCalledTimes(boards + 1);
     const retry = createGame.mock.results[boards].value! as ReturnType<typeof triples.afterTripleGame>;
-    expect(positionOf(retry)).toEqual(initial);
     expect(stats().current).toMatchObject({ attempts: 3, fails: 2 });
     if (mode === 'aftertriple') {
       // A single without a following cascade leaves the next constellation uncharged and resets 4.6.
@@ -2312,6 +2311,46 @@ describe('Navigation input during a move', () => {
     instance.frame([]);
     expect(position.mock.results.at(-1)!.value.cells.every((c: number) => c === -1)).toBe(true);
     position.mockRestore(); createGame.mockRestore();
+    instance.dispose?.();
+  });
+
+  it.each([
+    ['aftertriple', 'vertical-triple'], ['cascade-practice', 'cascade-single'], ['continued', 'top-double'],
+  ] as const)('%s retries the latest continued board with the same upcoming stars after a success', async (mode, topic) => {
+    const triples = await import('./dennav-tutorial/after-triple');
+    const practice = await import('./dennav-tutorial/practice');
+    const { LESSONS } = await import('./dennav-tutorial/lessons');
+    const { gameAt, positionOf } = await import('./dennav-tutorial/engine');
+    const example = LESSONS.find((l) => l.id === topic)!.moments[0];
+    // Start one move from a clear, then make every change through the real tutorial controls.
+    const createGame = (mode === 'aftertriple' ? vi.spyOn(triples, 'afterTripleGame') : vi.spyOn(practice, 'continuedGame'))
+      .mockImplementation(() => gameAt(example.position, 17));
+    const store = new Store('dennav-tutorial');
+    store.set('lesson', topic); store.set('mode', mode);
+    const { panel, buttons } = panelHarness();
+    let now = 0;
+    vi.stubGlobal('document', anyNode());
+    const canvas = { after() {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }), width: 450, height: 600, style: {} };
+    const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, k) => k === 'ctx' || k === 'canvas' ? target[k] : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./dennav-tutorial/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
+    const game = createGame.mock.results[0].value!;
+    const initial = positionOf(game);
+    if (example.action.kind !== 'rotate') throw new Error('Expected a turn');
+    instance.frame([key(String(4 - example.action.ring))]);
+    now += 10; instance.frame([key(example.action.clockwise ? 'arrowright' : 'arrowleft')]);
+    for (let i = 0; i < 200; i++) { now += 50; instance.frame([]); }
+    expect(createGame).toHaveBeenCalledTimes(1);
+    const checkpoint = positionOf(game);
+    expect(checkpoint).not.toEqual(initial);
+    buttons.get('Play:Practice:Retry board')!();
+    expect(createGame).toHaveBeenCalledTimes(2);
+    const retry = createGame.mock.results[1].value!;
+    expect(positionOf(retry)).toEqual(checkpoint);
+    for (let i = 0; i < 20; i++) expect(retry.board.nextEntry()).toEqual(game.board.nextEntry());
+    expect(store.get<import('./dennav-tutorial/practice-stats').ModeStats>(`practiceStats:${mode}:${topic}`, { current: null, history: [] }).current)
+      .toMatchObject({ attempts: 1, passes: 1, fails: 0 });
+    createGame.mockRestore();
     instance.dispose?.();
   });
 
