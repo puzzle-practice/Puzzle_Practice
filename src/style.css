@@ -2970,7 +2970,8 @@ a {
   white-space: nowrap;
 }
 
-.dp-booch {
+.dp-booch,
+.dp-rules code.dp-booch {
   color: var(--dp-bad);
 }
 
@@ -2983,11 +2984,6 @@ a {
   border-top: 1px solid var(--border);
   padding-top: 8px;
   margin-top: 4px;
-}
-
-.dp-branch-condition {
-  color: var(--muted);
-  font-size: 11px;
 }
 
 .dp-branch-shared {
@@ -3096,6 +3092,12 @@ a {
 .dp-rules p {
   max-width: 75ch;
   margin: 8px 0 0;
+}
+
+.dp-rules h3 {
+  margin: 16px 0 6px;
+  color: var(--text);
+  font-size: 14px;
 }
 
 .dp-rules .dp-steps-wrap {
