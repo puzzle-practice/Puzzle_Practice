@@ -2966,6 +2966,40 @@ a {
   font-weight: 600;
 }
 
+.dp-move {
+  white-space: nowrap;
+}
+
+.dp-booch {
+  color: var(--dp-bad);
+}
+
+.dp-branch-row {
+  display: grid;
+  gap: 4px;
+}
+
+.dp-branch-row + .dp-branch-row {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: 4px;
+}
+
+.dp-branch-condition {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.dp-branch-shared {
+  color: var(--muted);
+}
+
+.dp-branch-tail {
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: rgb(90 166 255 / 0.16);
+}
+
 .dp-tag {
   padding: 2px 6px;
   border: 1px solid currentColor;
@@ -3044,7 +3078,8 @@ a {
 }
 
 .dp-frays.compact .dp-steps-wrap,
-.dp-frays.compact .dp-meta.extra {
+.dp-frays.compact .dp-meta.extra,
+.dp-frays.compact.short-notation .dp-fray-meta {
   display: none;
 }
 
