@@ -2737,6 +2737,11 @@ a {
   align-items: end;
 }
 
+.dp-timings {
+  display: flex;
+  gap: 8px;
+}
+
 .dp-field {
   display: grid;
   gap: 4px;

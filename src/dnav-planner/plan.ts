@@ -9,7 +9,7 @@ export const WOLF_POINTS = 200;
 
 export type TimeId = 'booch' | 'single' | 'cascade' | 'double' | 'triple' | 'bingo' | 'donkey' | 'vegas';
 /** Seconds each move takes; 0 or less means the move isn't used. */
-export type Times = Record<TimeId, number>;
+export type Times = Record<TimeId, number> & { consecutive?: Partial<Record<TimeId, number>> };
 
 /** The moves the player times. Only the Booch has a default; the rest are the player's to fill in. Blank means not used. */
 export const TIME_FIELDS: { id: TimeId; label: string; def: number | '' }[] = [
@@ -28,8 +28,6 @@ interface Move {
   label: string;
   mult: number;
   leaves: number;
-  /** Brings its own Booch, so it scores off a Booch board and takes the Booch time too. */
-  booch?: boolean;
   /** Only ever the last move: nothing is set up to keep playing after it. */
   final?: boolean;
 }
@@ -40,17 +38,19 @@ const MOVES: Move[] = [
   { id: 'double', label: 'Double', mult: 2, leaves: BOOCH_BOARD },
   { id: 'triple', label: 'Triple', mult: 3, leaves: TRIPLE_BOARD },
   { id: 'bingo', label: 'Bingo', mult: 4, leaves: TRIPLE_BOARD },
-  { id: 'donkey', label: 'Booch-donkey', mult: 5, leaves: TRIPLE_BOARD, booch: true },
-  { id: 'vegas', label: 'Booch-Vegas', mult: 6, leaves: TRIPLE_BOARD, booch: true },
+  { id: 'donkey', label: 'Donkey', mult: 5, leaves: TRIPLE_BOARD },
+  { id: 'vegas', label: 'Vegas', mult: 6, leaves: TRIPLE_BOARD },
 ];
 
 interface State {
   board: number;
   pts: number;
   t: number;
+  /** A fresh session or a board just reset by a Booch. */
+  starting: boolean;
   /** Opened with a Booch. */
   booch: boolean;
-  /** Used a Booch-donkey or Booch-Vegas. */
+  /** Used a Donkey or Vegas. */
   special: boolean;
   prev: State | null;
   move: string | null;
@@ -89,14 +89,16 @@ export interface Wave {
  * The wave before a fray (6 is the lair). The Dnav before fray 2 lasts 2:00; after that it lasts
  * 2:00 + 3:00 \u00d7 survivors \u00f7 crew, so each death takes time off.
  */
-export function wave(crew: number, fray: number, deaths = 0): Wave {
+export function wave(crew: number, fray: number, deaths = 0, leave = 0): Wave {
   const pack = Math.max(crew, 4) * 1.3 ** (fray - 1);
   const share = 0.4 + 0.1 * fray;
   const wolves = pack * share;
   const total = WOLF_POINTS * wolves;
   const lo = Math.floor(pack);
   const shown = [...new Set([Math.floor(lo * share + 0.5), Math.floor((lo + 1) * share + 0.5)])];
-  return { wolves, shown, total, need: total - WOLF_POINTS / 2, time: fray === 2 ? 120 : 120 + (180 * (crew - deaths)) / crew };
+  // Scores are whole points. At exactly half a wolf the count rounds up.
+  const need = Math.max(0, Math.floor(total - WOLF_POINTS * (leave + 0.5)) + 1);
+  return { wolves, shown, total, need, time: fray === 2 ? 120 : 120 + (180 * (crew - deaths)) / crew };
 }
 
 /** A small binary heap, fastest first, more points on a tie. */
@@ -160,12 +162,9 @@ export function plan(need: number, times: Times, count = 3): Line[] {
   const fastest = new Map<string, number>();
   const found: State[] = [];
   const played = new Set<string>();
-  const start: State = { board: START_BOARD, pts: 0, t: 0, booch: false, special: false, prev: null, move: null };
+  const start: State = { board: START_BOARD, pts: 0, t: 0, starting: true, booch: false, special: false, prev: null, move: null };
   heap.push(start);
-  if (times.booch > 0) {
-    heap.push({ board: BOOCH_BOARD, pts: 0, t: times.booch, booch: true, special: false, prev: start, move: 'Booch' });
-  }
-  const keyOf = (s: State) => `${s.board}|${s.pts}|${s.booch}|${s.special}`;
+  const keyOf = (s: State) => `${s.board}|${s.pts}|${s.starting}|${s.booch}|${s.special}`;
   while (heap.items.length && found.length < count) {
     const s = heap.pop();
     const seen = fastest.get(keyOf(s));
@@ -178,11 +177,9 @@ export function plan(need: number, times: Times, count = 3): Line[] {
       }
       continue;
     }
-    for (const m of MOVES) {
-      if (times[m.id] <= 0 || (m.booch && times.booch <= 0)) continue;
-      const next = step(s, m, times);
+    for (const next of nextStates(s, times)) {
       // A finishing single only ends a line.
-      if (m.final && next.pts < need) continue;
+      if (next.move === 'Single' && next.pts < need) continue;
       const key = keyOf(next);
       const prevT = fastest.get(key);
       if (prevT === undefined || next.t < prevT) {
@@ -194,13 +191,31 @@ export function plan(need: number, times: Times, count = 3): Line[] {
   return found.map(toLine);
 }
 
-function step(s: State, m: Move, times: Times, pts = s.pts + m.mult * (m.booch ? BOOCH_BOARD : s.board)): State {
+function duration(s: State, id: TimeId, times: Times): number {
+  return s.starting ? times[id] : (times.consecutive?.[id] ?? times[id]);
+}
+
+function* nextStates(s: State, times: Times): Generator<State> {
+  const boochTime = duration(s, 'booch', times);
+  if (boochTime > 0 && (!s.starting || s.board !== BOOCH_BOARD)) {
+    yield { ...s, board: BOOCH_BOARD, t: s.t + boochTime, starting: true,
+      booch: s.booch || s.prev === null, prev: s, move: 'Booch' };
+  }
+  for (const m of MOVES) {
+    const time = duration(s, m.id, times);
+    if (time <= 0 || (m.final && s.starting)) continue;
+    yield step(s, m, time);
+  }
+}
+
+function step(s: State, m: Move, time: number): State {
   return {
     board: m.leaves,
-    pts,
-    t: s.t + times[m.id] + (m.booch ? times.booch : 0),
+    pts: s.pts + m.mult * s.board,
+    t: s.t + time,
+    starting: false,
     booch: s.booch,
-    special: s.special || !!m.booch,
+    special: s.special || m.id === 'donkey' || m.id === 'vegas',
     prev: s,
     move: m.label,
   };
@@ -213,26 +228,22 @@ function step(s: State, m: Move, times: Times, pts = s.pts + m.mult * (m.booch ?
  */
 export function mostWithin(limit: number, times: Times): Line | null {
   limit = Math.floor(limit);
-  const at: Map<number, State>[] = Array.from({ length: limit + 1 }, () => new Map());
+  const at: Map<string, State>[] = Array.from({ length: limit + 1 }, () => new Map());
   const keep = (s: State) => {
     if (s.t > limit) return;
     // A line that ended on a finishing single can't go on, so it's kept apart from one that can.
-    const key = s.move === 'Single' ? -s.board : s.board;
+    const key = `${s.move === 'Single' ? -s.board : s.board}|${s.starting}`;
     const held = at[s.t].get(key);
     if (!held || s.pts > held.pts) at[s.t].set(key, s);
   };
-  const start: State = { board: START_BOARD, pts: 0, t: 0, booch: false, special: false, prev: null, move: null };
+  const start: State = { board: START_BOARD, pts: 0, t: 0, starting: true, booch: false, special: false, prev: null, move: null };
   keep(start);
-  if (times.booch > 0) keep({ board: BOOCH_BOARD, pts: 0, t: times.booch, booch: true, special: false, prev: start, move: 'Booch' });
   let best: State | null = null;
   for (let t = 0; t <= limit; t++) {
     for (const s of at[t].values()) {
       if (s.pts > 0 && (!best || s.pts > best.pts)) best = s;
       if (s.move === 'Single') continue;
-      for (const m of MOVES) {
-        if (times[m.id] <= 0 || (m.booch && times.booch <= 0)) continue;
-        keep(step(s, m, times));
-      }
+      for (const next of nextStates(s, times)) keep(next);
     }
   }
   return best && toLine(best);
@@ -258,6 +269,7 @@ function toLine(end: State): Line {
 
 /** "Booch, 3 Triples, 1 Single": runs of the same move grouped, as Gizmo names its strategies. */
 export function lineName(line: Line): string {
+  if (!line.steps.length) return 'No Dnav needed';
   const parts: { move: string; n: number }[] = [];
   for (const step of line.steps) {
     const last = parts[parts.length - 1];
@@ -267,8 +279,8 @@ export function lineName(line: Line): string {
   return parts
     .map(({ move, n }) => {
       if (move === 'Booch') return move;
-      if (n === 1) return move.startsWith('Booch-') ? move : `1 ${move}`;
-      return `${n} ${move}${move === 'Booch-Vegas' ? 'es' : 's'}`;
+      if (n === 1) return `1 ${move}`;
+      return `${n} ${move}${move === 'Vegas' ? 'es' : 's'}`;
     })
     .join(', ');
 }

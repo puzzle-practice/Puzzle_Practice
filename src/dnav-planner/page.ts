@@ -98,14 +98,31 @@ export function showDnavPlanner(app: HTMLElement): void {
   doneLabel.id = 'dp-done-label';
 
   const timeInputs = new Map<TimeId, HTMLInputElement>();
+  const consecutiveInputs = new Map<TimeId, HTMLInputElement>();
   const timeFields = TIME_FIELDS.map(({ id, label, def }) => {
-    const input = numberInput(`dp-${id}`, store.get(`time-${id}`) ?? String(def), 1, 300, 'off');
-    input.addEventListener('input', () => { store.set(`time-${id}`, input.value); render(); });
-    timeInputs.set(id, input);
-    const name = el('label', '', `${label} (s)`);
-    name.htmlFor = input.id;
-    return el('div', 'dp-field', name, input);
+    const timing = (consecutive: boolean) => {
+      // Preserve existing timings for both contexts until the player edits them separately.
+      const key = consecutive && id !== 'single' ? `time-consecutive-${id}` : `time-${id}`;
+      const value = store.get(key) ?? store.get(`time-${id}`) ?? String(def);
+      // Save the migrated value once; later edits to Starting must not fill an unused Consecutive time.
+      store.set(key, value);
+      const input = numberInput(`dp-${id}${consecutive ? '-consecutive' : ''}`, value, 1, 300, 'off');
+      const context = consecutive ? 'Consecutive' : 'Starting';
+      input.setAttribute('aria-label', `${label} ${context.toLowerCase()} time in seconds`);
+      input.addEventListener('input', () => { store.set(key, input.value); render(); });
+      (consecutive ? consecutiveInputs : timeInputs).set(id, input);
+      const name = el('label', '', `${context} (s)`);
+      name.htmlFor = input.id;
+      return el('div', 'dp-field', name, input);
+    };
+    return el('div', 'dp-field', el('span', 'dp-label', label),
+      el('div', 'dp-timings', ...(id === 'single' ? [] : [timing(false)]), timing(true)));
   });
+
+  const leave = numberInput('dp-leave', store.get('leave') ?? '0', 0, 200);
+  const leaveLabel = el('label', '', 'Enemies left');
+  leaveLabel.htmlFor = leave.id;
+  leave.addEventListener('input', () => { store.set('leave', leave.value); render(); });
 
   const compact = el('input');
   compact.type = 'checkbox';
@@ -125,14 +142,29 @@ export function showDnavPlanner(app: HTMLElement): void {
     'dp-controls',
     el('div', 'dp-field', crewLabel, crewGroup),
     el('div', 'dp-row', ...timeFields),
-    el('p', 'dp-hint', 'Leave a time blank to plan without that move. Donkey and Vegas times start after the Booch that sets them up; the planner adds your Booch time on top.'),
+    el('p', 'dp-hint', 'Starting: fresh session or after a Booch. Consecutive: dirty board. Blank timings are not used.'),
     el('div', 'dp-check', compactLabel, within, ' s slower than the fastest'),
     // Last, so it's nearest the frays when a player scrolls back up mid-run.
-    el('div', 'dp-row', el('div', 'dp-field', deathsLabel, deathsGroup), el('div', 'dp-field', doneLabel, doneGroup)),
+    el('div', 'dp-row', el('div', 'dp-field', deathsLabel, deathsGroup), el('div', 'dp-field', doneLabel, doneGroup), el('div', 'dp-field', leaveLabel, leave)),
   );
   controls.setAttribute('aria-label', 'Settings');
 
   const frays = el('div', 'dp-frays');
+  // Keep the controls mounted while results change, so typing doesn't lose focus.
+  const frayViews = [2, 3, 4, 5, 6].map((fray) => {
+    const input = numberInput(`dp-leave-${fray}`, store.get(`leave-${fray}`) ?? '', 0, 200);
+    input.setAttribute('aria-label', `Enemies left ${fray === 6 ? 'before the lair' : `before fray ${fray}`}`);
+    input.addEventListener('input', () => { store.set(`leave-${fray}`, input.value); render(); });
+    const label = el('label', '', 'Enemies left');
+    label.htmlFor = input.id;
+    const heading = el('div', 'dp-fray-head',
+      el('h2', '', fray === 6 ? 'Before the lair' : `Before fray ${fray}`), el('div', 'dp-field', label, input));
+    const details = el('div', 'dp-fray-head');
+    const options = el('div', 'dp-lines');
+    const card = el('section', 'dp-fray', heading, details, options);
+    frays.append(card);
+    return { fray, input, card, details, options };
+  });
   const back = el('a', 'back', '← All puzzles');
   back.href = '#/';
 
@@ -159,32 +191,35 @@ export function showDnavPlanner(app: HTMLElement): void {
     reset.disabled = deaths === 0 && doneUpTo === 1;
     more.disabled = deaths >= crew - 1;
     doneButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(i + 2 <= doneUpTo)));
-    const times = {} as Times;
+    const times = { single: -1, consecutive: {} } as Times & { consecutive: Partial<Record<TimeId, number>> };
     for (const [id, input] of timeInputs) {
       const value = Number.parseInt(input.value, 10);
       times[id] = value > 0 ? value : -1;
     }
+    for (const [id, input] of consecutiveInputs) {
+      const value = Number.parseInt(input.value, 10);
+      times.consecutive[id] = value > 0 ? value : -1;
+    }
     const slack = Math.max(0, Number(within.value) || 0);
     frays.classList.toggle('compact', compact.checked);
-    const cards: HTMLElement[] = [];
-    for (let fray = 2; fray <= 6; fray++) {
-      const w = wave(crew, fray, deaths);
+    const generalLeave = Math.max(0, Number.parseInt(leave.value, 10) || 0);
+    for (const { fray, input, card, details, options } of frayViews) {
+      input.placeholder = String(generalLeave);
+      const enemiesLeft = input.value === '' ? generalLeave : Math.max(0, Number.parseInt(input.value, 10) || 0);
+      const w = wave(crew, fray, deaths, enemiesLeft);
       const lines = plan(w.need, times);
-      const head = el(
-        'div',
-        'dp-fray-head',
-        el('h2', '', fray === 6 ? 'Before the lair' : `Before fray ${fray}`),
+      details.replaceChildren(
         meta(`${w.wolves.toFixed(2)}`, ` werewolves of Dnav (you fight ${w.shown.join(' or ')})`),
-        meta(points(w.need), ` of ${points(w.total)} points to clear`, true),
+        meta(points(w.need), ` of ${points(w.total)} points ${enemiesLeft ? `to leave at most ${enemiesLeft}` : 'to clear'}`, true),
         meta(mmss(w.time), ' Dnav time'),
       );
-      const options = el('div', 'dp-lines');
+      options.replaceChildren();
       const fastest = lines[0]?.t ?? 0;
       if (!lines.length || fastest > w.time) {
         const most = mostWithin(w.time, times);
         options.append(most
-          ? shortCard(most, w.total, w.need, w.time)
-          : el('p', 'dp-note', TIME_FIELDS.some(({ id }) => id !== 'booch' && times[id] > 0)
+          ? shortCard(most, w.total, w.need, w.time, enemiesLeft)
+          : el('p', 'dp-note', TIME_FIELDS.some(({ id }) => id !== 'booch' && (times[id] > 0 || (times.consecutive[id] ?? -1) > 0))
             ? 'None of the moves you\u2019ve timed fit in the time.'
             : 'Enter how long your moves take above to see the fastest lines.'));
       } else {
@@ -195,11 +230,8 @@ export function showDnavPlanner(app: HTMLElement): void {
           options.append(card);
         });
       }
-      const card = el('section', 'dp-fray', head, options);
       card.hidden = fray <= doneUpTo;
-      cards.push(card);
     }
-    frays.replaceChildren(...cards);
   }
   render();
 }
@@ -222,13 +254,13 @@ function lineCard(line: Line, best: boolean, fastest: number, total: number, tim
 }
 
 /** A wave that can't be cleared in time: the most points one pirate can score before the Dnav ends. */
-function shortCard(line: Line, total: number, need: number, time: number): HTMLElement {
+function shortCard(line: Line, total: number, need: number, time: number, enemiesLeft: number): HTMLElement {
   const left = Math.max(0, total - line.pts);
   const wolvesLeft = Math.floor(left / 200 + 0.5);
   return el(
     'div',
     'dp-line short',
-    el('div', 'dp-line-top', el('span', 'dp-line-name', lineName(line)), el('span', 'dp-tag late', `Can’t clear in ${mmss(time)}`)),
+    el('div', 'dp-line-top', el('span', 'dp-line-name', lineName(line)), el('span', 'dp-tag late', `Can’t ${enemiesLeft ? 'reach target' : 'clear'} in ${mmss(time)}`)),
     stepsTable(line, total),
     el('div', 'dp-spare short', `Most in ${mmss(time)}: ${points(line.pts)} points, ${points(need - line.pts)} short. The bar ends at ${(100 * left / total).toFixed(0)}% with ${wolvesLeft} ${wolvesLeft === 1 ? 'werewolf' : 'werewolves'} left.`),
   );
@@ -278,11 +310,11 @@ function rules(): HTMLElement {
     el('summary', '', 'How scoring works'),
     p('Every Dnav starts on a 1-2-1 board. Each clear leaves a 3-2-1 or a 4-2-1 board, and what the next clear scores depends on which board it’s played on.'),
     el('div', 'dp-steps-wrap', table),
-    p('A Booch scores nothing but swaps a 1-2-1 board for a 3-2-1 one, so it’s only worth opening with. The planner always plays a Donkey or Vegas straight after a Booch, as a Booch-donkey or Booch-Vegas, so it scores what the table shows on a 3-2-1 board and can go anywhere, as often as you like.'),
+    p('A Booch scores nothing and resets to a 3-2-1 board. Starting timings apply at the session start and after any Booch; consecutive timings apply after a scoring move, including a Booch from that dirty board. Bingo, Donkey and Vegas can be played directly or after a Booch.'),
     p('A cascade single is slower, because you set up the board to keep playing, but can go anywhere. A finishing single is quick but only ever ends a line.'),
     p('Each werewolf is worth ', code('200'), ' points. The werewolves left are rounded to the nearest whole werewolf, so you never need to clear the last half of one: once less than ', code('100'), ' points are left, the count rounds to 0 and the wave is cleared.'),
     p('Wave size is 200 × pack × werewolf share, unrounded, where pack = max(crew, 4) × 1.3', el('sup', '', 'fray − 1'), ' and share = 0.4 + 0.1 × fray. The game rounds the pack, partly at random, to decide how many werewolves you fight, so that number can be one off. The Dnav you need always uses the unrounded size.'),
     p('The Dnav lasts 2:00 before fray 2. After that it lasts 2:00 + 3:00 \u00d7 survivors \u00f7 crew, so 5:00 if nobody has died. Set Deaths at the top to plan with less time.'),
-    p('Each fray shows up to three of the fastest different ways to clear it, or the most you can score if you can\u2019t clear it in time.'),
+    p('Enemies left is the most you want remaining. A blank fray box uses the general value; 0 overrides it to clear that wave. Faster lines can remove extra enemies. Each fray shows up to three of the fastest different lines, or the most you can score if you can\u2019t reach the target in time.'),
   );
 }
