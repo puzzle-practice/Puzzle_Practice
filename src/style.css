@@ -2737,9 +2737,41 @@ a {
   align-items: end;
 }
 
-.dp-timings {
-  display: flex;
-  gap: 8px;
+.dp-timing-table {
+  width: 100%;
+  max-width: 540px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.dp-timing-table th,
+.dp-timing-table td {
+  padding: 5px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.dp-timing-table th:first-child {
+  padding-left: 0;
+}
+
+.dp-timing-table thead th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dp-timing-table tbody th {
+  font-weight: 500;
+}
+
+.dp-timing-table tr:last-child th,
+.dp-timing-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.dp-timing-table .dp-unused {
+  color: var(--muted);
 }
 
 .dp-field {

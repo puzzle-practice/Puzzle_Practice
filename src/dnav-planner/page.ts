@@ -111,13 +111,20 @@ export function showDnavPlanner(app: HTMLElement): void {
       input.setAttribute('aria-label', `${label} ${context.toLowerCase()} time in seconds`);
       input.addEventListener('input', () => { store.set(key, input.value); render(); });
       (consecutive ? consecutiveInputs : timeInputs).set(id, input);
-      const name = el('label', '', `${context} (s)`);
-      name.htmlFor = input.id;
-      return el('div', 'dp-field', name, input);
+      return el('td', '', input);
     };
-    return el('div', 'dp-field', el('span', 'dp-label', label),
-      el('div', 'dp-timings', ...(id === 'single' ? [] : [timing(false)]), timing(true)));
+    const name = el('th', '', label);
+    name.scope = 'row';
+    return el('tr', '', name, id === 'single' ? el('td', 'dp-unused', '—') : timing(false), timing(true));
   });
+  const timeHeaders = ['Combo', 'Starting (s)', 'Consecutive (s)'].map((text) => {
+    const header = el('th', '', text);
+    header.scope = 'col';
+    return header;
+  });
+  const timingTable = el('table', 'dp-timing-table',
+    el('thead', '', el('tr', '', ...timeHeaders)), el('tbody', '', ...timeFields));
+  timingTable.setAttribute('aria-label', 'Combo timings in seconds');
 
   const leave = numberInput('dp-leave', store.get('leave') ?? '0', 0, 200);
   const leaveLabel = el('label', '', 'Enemies left');
@@ -141,7 +148,7 @@ export function showDnavPlanner(app: HTMLElement): void {
     'section',
     'dp-controls',
     el('div', 'dp-field', crewLabel, crewGroup),
-    el('div', 'dp-row', ...timeFields),
+    timingTable,
     el('p', 'dp-hint', 'Starting: fresh session or after a Booch. Consecutive: dirty board. Blank timings are not used.'),
     el('div', 'dp-check', compactLabel, within, ' s slower than the fastest'),
     // Last, so it's nearest the frays when a player scrolls back up mid-run.
