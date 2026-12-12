@@ -124,11 +124,11 @@ describe('ship carpentry play', () => {
     }
   }, 60000);
 
-  it('a masterpiece hands over its token twice, with the grain and nice set lines', () => {
+  it.each([6, 7])('a masterpiece hands over its token twice, with the grain and nice set lines (replay version %i)', version => {
     const sounds: SoundName[] = [];
     const stats = newStats();
     let now = 0;
-    const game = new Game(5, new BoardRandom(5), stats, { sound: (s) => sounds.push(s), levelDone: () => {} }, null, new Random(5), now, { ship: true, difficulty: 5, tokens: 1 });
+    const game = new Game(5, new BoardRandom(5), stats, { sound: (s) => sounds.push(s), levelDone: () => {} }, null, new Random(5), now, { ship: true, difficulty: 5, tokens: 1 }, version);
     for (; now < 1500; now += 16) game.update(now);
     // A hole one I plank fills, with a whole diamond already pieced together beside it.
     const hole = Hole.shaped([[true], [true], [true], [true], [true]], 99);
@@ -148,8 +148,9 @@ describe('ship carpentry play', () => {
     game.pointerUp(1);
     expect(hole.filled).toBe(true);
     expect(stats.ranks[0]).toBe(1);
-    // 1 x 2 - 4 for the masterpiece, 1 for the set, 0 for the grain of a size-1 hole.
-    expect(stats.points).toBe(-1);
+    // Five covered cells plus 1 x 2 - 4 for the masterpiece and 1 for the set.
+    // Older replay fingerprints retain their hole-bonus-only score.
+    expect(stats.points).toBe(version >= 7 ? 4 : -1);
     expect(stats.tokens[2]).toBe(2);
     expect(game.tokenFlyers).toHaveLength(1);
     expect(game.texts.map((t) => t.text)).toEqual(['A Masterpiece!', 'Double Bonus!']);

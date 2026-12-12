@@ -1,3 +1,4 @@
+import { difficultyFactor } from '../../core/scoring';
 import { SailBoard, ClearScore, EMPTY, WIDTH, HEIGHT, oriented, targetCells, type Cell, type Fall, type Target } from './board';
 import { FallingClock, LANDING_DELAY_MS, cascadeDuration, boardClearDuration } from './timing';
 import { CLEAR_FADE_MS, SPARK_LIFETIME_MS, type ClearEffect } from './animation';
@@ -262,7 +263,7 @@ export class SailingGame {
     if (this.sandbox && this.board.blocked) { this.active=null; this.message='Spawn blocked · return to editor'; }
     else this.spawn();
   }
-  get efficiency(): number { return this.moves ? this.points/this.moves : 0; }
+  get efficiency(): number { return (this.moves ? this.points / this.moves : 0) * difficultyFactor(this.settings.difficulty); }
   /** For a landing preview only; it never advances randomness or scoring. */
   landing(): Cell[] {
     if (!this.active) return [];

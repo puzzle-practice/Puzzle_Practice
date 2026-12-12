@@ -1,3 +1,4 @@
+import { pointsPerMove, scoringKey } from '../../core/scoring';
 // Carpentry: the Vampire Lair's carpentry and a ship's, recreated from the Puzzle Pirates game
 // (duty/carpentry, build 20260909165753; ship carpentry and its maneuver tokens checked against
 // test build 20261017062155). The rules are in board.ts and game.ts; this file is
@@ -296,12 +297,12 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   // Replays through simulator version 2 applied the final pointer position before queued releases;
   // Freeplay replays before version 6 still had neglect and a toolbox that dealt new planks.
   let legacyPointerOrder = false;
-  let inputVersion = 6;
+  let inputVersion = 7;
   const sessionTime = () => (config.unlimited || config.create ? SESSION_LONG : SESSION_SHORT);
   /** Freeplay mode: the palette choice a left click paints (recorded, so replays click the same way), the key held, and pasted-text errors. */
   let paletteOpen: boolean | null = null, paintWith: boolean | null = null, painting = false, pasteNote = '';
   const creating = () => boardActive && config.create && !!game;
-  const score = () => (config.ship ? stats.points : -stats.grades[0] + stats.grades[1] + stats.grades[2] * 2);
+  const score = () => (config.ship ? pointsPerMove(stats.points, stats.placed) : -stats.grades[0] + stats.grades[1] + stats.grades[2] * 2);
   const tokenTotal = () => stats.tokens.reduce((a, b) => a + b, 0);
 
   function play(name: SoundName | ExtraSound): void {
@@ -336,7 +337,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     meterAt = timePassed;
   }
 
-  function startSession(version = 6): void {
+  function startSession(version = 7): void {
     inputVersion = version;
     legacyPointerOrder = version <= 2;
     stats = newStats();
@@ -371,7 +372,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   }
 
   function scoresKey(): string {
-    if (config.ship) return `ship${config.ghost ? 'a' : 'b'}d${config.difficulty}t${config.tokens}`;
+    if (config.ship) return scoringKey(`ship${config.ghost ? 'a' : 'b'}d${config.difficulty}t${config.tokens}`);
     return (config.ghost ? 'a' : 'b') + (config.speed ? 'a' : 'b') + (config.speed ? `${config.speedHoles}${config.speedSize}${config.speedLetter}` : '000');
   }
 
@@ -381,7 +382,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
       return duty.end({
         mode: `Difficulty ${config.difficulty}${config.tokens ? `, ${TOKENS[config.tokens].label.toLowerCase()} tokens` : ''}`,
         performance: LEARNING,
-        score: { label: 'Points', value: String(score()) },
+        score: { label: 'Points / move', value: score().toFixed(2) },
       });
     }
     return duty.end({
@@ -396,6 +397,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   }
 
   function endSession(): void {
+    if (config.ship && inputVersion >= 7) game?.commitTentative();
     boardActive = false;
     const report = endReport();
     const finishedReplay = replays.finish(`Score ${score()}`, report);
@@ -750,7 +752,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     title: 'Carpentry results',
     report: duty.last,
     rows: [
-      ['Score', String(score())],
+      [config.ship ? 'Points / move' : 'Score', config.ship ? score().toFixed(2) : String(score())],
       ['Time', `${(Math.min(timePassed, sessionTime()) / 1000).toFixed(1)}s`],
       ...(config.ship
         ? [
@@ -761,7 +763,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
           ]
         : [['SS, CC, VP', stats.grades.join(', ')]]),
       ['Holes filled', String(stats.holesFilled)],
-      ['Score per hole', stats.holesFilled ? (score() / stats.holesFilled).toFixed(2) : '0'],
+      ['Score per hole', stats.holesFilled ? ((config.ship ? stats.points : score()) / stats.holesFilled).toFixed(2) : '0'],
       ['Placed, replaced', `${stats.placed}, ${stats.replaced}`],
       ['Flips, spins', `${stats.flips}, ${stats.spins}`],
       ['Keyboard, mouse picks', `${stats.keyPicks}, ${stats.mousePicks}`],
@@ -780,7 +782,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
         return [
           ['Sessions', String(totals.sessions)],
           ['Average score, holes', `${totals.average_score.toFixed(2)}, ${totals.average_holes.toFixed(2)}`],
-          ['Overall score per hole', totals.score_per_hole.toFixed(2)],
+          ...(!config.ship ? [['Overall score per hole', totals.score_per_hole.toFixed(2)]] : []),
           ['Average pieces', totals.average_pieces.toFixed(1)],
           config.ship ? ['Best score', String(totals.max_score)] : ['Best score, most VP', `${totals.max_score}, ${totals.most_vp}`],
           ['Most holes, pieces', `${totals.most_holes}, ${totals.most_pieces}`],
@@ -1026,7 +1028,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   );
 
   panel.score().stats(['', 'Now', 'PB'], () => [
-    [config.ship ? 'Points' : 'Score', String(score()), String(bestScore)],
+    [config.ship ? 'Points / move' : 'Score', config.ship ? score().toFixed(2) : String(score()), config.ship ? bestScore.toFixed(2) : String(bestScore)],
   ]);
 
   // Tokens handed over this session, by type, as Bilging shows them.
@@ -1041,7 +1043,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     available: (game: GameRecord) => typeof game.replayAt === 'number' && (replays?.hasPlayableAt(game.replayAt, typeof game.replayId === 'string' ? game.replayId : undefined) ?? false),
     play: (game: GameRecord) => { if (typeof game.replayAt === 'number') replays?.playAt(game.replayAt, typeof game.replayId === 'string' ? game.replayId : undefined); },
   };
-  historyGroup(panel, () => store.history(scoresKey()), [{ label: 'Score', value: (g) => String(g.score) }], 'Past games', replayAction);
+  historyGroup(panel, () => store.history(scoresKey()), [{ label: 'Score', value: (g) => config.ship ? g.score.toFixed(2) : String(g.score) }], 'Past games', replayAction);
 
   // Seeded: the board's own seed, so it deals what the game would.
   const seedGroup = panel.seedSettings.group('Seed');
@@ -1128,7 +1130,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   // Version 2 added ship carpentry; version 1 replays are all the Vampire Lair's.
   const replaySettingsCodec: ReplaySettingsCodec = {
     currentVersion: 2,
-    simulatorVersion: 6,
+    simulatorVersion: 7,
     migrate: (version, value) => {
       if ((version !== 1 && version !== 2) || !value || typeof value !== 'object') return null;
       const wrapper = value as Record<string, unknown>;

@@ -1,3 +1,4 @@
+import { difficultyFactor, scoreHistory } from '../../core/scoring';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { drawGameText, drawPauseLabel, gameFont, loadGameFont, TEXT_WHITE, TEXT_YELLOW } from '../../core/game-text';
@@ -58,7 +59,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   const elapsed=()=>Math.min(!game.sandbox&&liveSettings.timerMs||Infinity,Math.max(0,(running?ticks():endAt)-startAt));
   const hold=new EndHold(ticks);
   const save=()=>store.set('settings',settings);
-  const history=()=>store.history(settingsKey(settings));
+  const history=()=>scoreHistory(store.history(settingsKey(settings)), g => g.score * difficultyFactor(settings.difficulty));
   const queue=(action:string)=>{if(running&&!timeUp&&!pause.paused&&!replays.isPlaying)commands.push(action);};
   const resetInput=()=>{held.clear();repeats.clear();fast=false;fastUntil=0;};
   const key=(name:string,id:string,fallback:string)=>keyMatches(name,'sailing',id,fallback);
@@ -82,7 +83,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
       score:{label:'Points / pair',value:game.efficiency.toFixed(2)}});
     const tape=replays.finish(`${reason} · ${game.efficiency.toFixed(2)} points/pair`,report);
     if(!replays.isPlaying)store.addHistory(settingsKey(liveSettings),{
-      score:game.efficiency,points:game.points,moves:game.moves,boards:game.boards,booches:game.booches,
+      scoreVersion:2,score:game.efficiency,points:game.points,moves:game.moves,boards:game.boards,booches:game.booches,
       chain:game.longestChain,tokens:game.tokenUnits.reduce((a,b)=>a+b,0),seconds:elapsed()/1000,...duty.fields(report),
       ...(tape?{replayAt:tape.at,replayId:tape.runId??''}:{})});
   }
@@ -161,7 +162,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     const next=game.board.next;
     if(next&&!editing){piece(oriented(next[0],1),7,14);piece(oriented(next[1],5),41,14);}
     // The scale is adjustable because live performance thresholds vary by ocean.
-    const performance=indicatorStep(game.performance.value,liveSettings.indicatorMax);
+    const performance=indicatorStep(game.performance.value * difficultyFactor(liveSettings.difficulty),liveSettings.indicatorMax);
     const level=Math.round(performance/20*6);
     const frame=performance?Math.floor(now/(1000/(20*performance/20)))%7:0;
     ctx.drawImage(images.get(`feedback${level}`),frame*42,0,42,42,389,14,42,42);

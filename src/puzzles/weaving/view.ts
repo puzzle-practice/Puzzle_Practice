@@ -2,6 +2,7 @@ import type { Images } from '../../core/assets';
 import type { Screen } from '../../core/screen';
 import { drawGameText, floatAt, gameTextBox, BOARD_FONT, TEXT_WHITE, TEXT_YELLOW } from '../../core/game-text';
 import { colourOf, EMPTY, sparklesOf, type Batten, type Group, type Stage, type WeaveBoard } from './logic';
+import { unbeweavable } from './scoring';
 import { CELL, LEFT, TOP, SHUTTLE_Y, REED_OFFSET, ROW_MS, CLOSE_MS, CLEAR_MS, COLLAPSE_MS,
   FLY_MS, PARTICLE_MS, RETURN_MS, FADE_MS, SHUTTLE_SPEED, KEY_MS, yForRow, clamp01, mousePosition } from './timing';
 
@@ -174,7 +175,7 @@ export class WeavingView {
           this.sound(`piece_destroy_${Math.min(4, n)}`);
           onGroups(stage.groups, n);
           if (n >= 2) this.say(['', '', 'Double!', 'Triple!', 'Bingo!', 'Donkey!', 'Vegas!'][Math.min(n, 6)], 225, 300, start, true);
-          if (new Set(stage.groups.map(g => g.colour)).size === 4) this.say('Unbeweavable!', 225, 300, start);
+          if (unbeweavable(stage.groups)) this.say('Unbeweavable!', 225, 300, start);
         });
         at += CLEAR_MS;
       }

@@ -220,7 +220,7 @@ export interface Stats {
   holesFilled: number;
   /** Ship carpentry: holes by rating, masterpiece first. */
   ranks: number[];
-  /** Ship carpentry: the holes' points (Hole.computeBonus and the masterpiece streak). */
+  /** Ship carpentry: covered squares minus neglect, plus hole bonuses and the masterpiece streak. */
   points: number;
   /** Tokens handed over by type; a masterpiece's counts twice ("Double Bonus!"). */
   tokens: number[];
@@ -324,7 +324,7 @@ export class Game {
     now: number,
     readonly kind: CarpentryKind = VAMPIRE_LAIR,
     /** Earlier replays used cell-only pickup bounds and treated the place key as a mouse click. */
-    readonly inputVersion = 5,
+    readonly inputVersion = 7,
   ) {
     this.now = now;
     this.speedHoles = kind.independentStreams ? new Random(seedFor(seed, 'speed-holes')) : prng;
@@ -753,7 +753,10 @@ export class Game {
       this.stats.placed++;
       this.recordFocus();
       if (!this.startedAt.has(target.hole.id)) this.startedAt.set(target.hole.id, this.now);
-      if (!this.speed && !this.kind.freeplay) this.board.pieceWillApply(target.index);
+      if (!this.speed && !this.kind.freeplay) {
+        const reopened = this.board.pieceWillApply(target.index);
+        if (this.kind.ship && this.inputVersion >= 7) this.stats.points -= reopened;
+      }
       this.neglectSprites(hs, sprite, target.at);
       if (slot >= 0) this.refill(slot);
     } else {
@@ -797,6 +800,7 @@ export class Game {
     if (!target) return;
     const covered = target.hole.placePiece(t.sprite.piece, target.at);
     if (covered === 0) return;
+    if (this.kind.ship && this.inputVersion >= 7) this.stats.points += covered;
     t.sprite.state = 5;
     t.sprite.held = false;
     if (t.sprite.piece.isPutty) this.startPour(t.sprite);

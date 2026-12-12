@@ -1,3 +1,5 @@
+import { completionScore, scoringKey } from '../../core/scoring';
+import { clearPoints } from './scoring';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { SoundBank } from '../../core/audio';
@@ -50,23 +52,26 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   let board: WeaveBoard | null = null;
   let view: WeavingView | null = null;
   let running = false, finished = false;
+  let points = 0;
   let moves = 0, groups = 0, threads = 0, longestChain = 0, largestGroup = 0;
   let startAt = 0, endAt = 0, result = '';
   let lastMouse: Point = [-1, -1];
   let pressed = false;
   const held = new Map<string, number>();
   const busy = () => running || (replays?.isPlaying ?? false);
-  const historyKey = () => `difficulty:${difficulty}`;
+  const historyKey = () => scoringKey(`difficulty:${difficulty}`);
   const creating = () => running && !!board && board.goal === Infinity;
+
+  const shownScore = () => completionScore(points, groups, board?.info.target ?? difficultyInfo(difficulty).target, finished && board?.goal !== Infinity);
 
   function finish(outcome: string, now = ticks()): void {
     if (!running) return;
     running = false; finished = true; result = outcome; endAt = now; pressed = false;
     held.clear();
     if (outcome === 'Stopped') view = null;
-    const tape = replays.finish(`${outcome}: ${groups} groups`);
+    const tape = replays.finish(`${outcome}: ${shownScore().toFixed(2)} points`);
     // Freeplay is a sandbox and keeps no history.
-    if (!replays.isPlaying && board?.goal !== Infinity) store.addHistory(historyKey(), { score: groups, moves, threads, longestChain, largestGroup,
+    if (!replays.isPlaying && board?.goal !== Infinity) store.addHistory(historyKey(), { score: shownScore(), points, groups, moves, threads, longestChain, largestGroup,
       duration: Math.max(0, now - startAt), outcome,
       ...(tape ? { replayAt: tape.at, replayId: tape.runId ?? '' } : {}) });
   }
@@ -78,7 +83,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     board = new WeaveBoard(difficulty, seed);
     if (mode === 'create') board.goal = Infinity;
     paletteColour = null; sparkly = false; paintWith = null; painting = false; setup = null; pasteNote = '';
-    moves = 0; groups = 0; threads = 0; longestChain = 0; largestGroup = 0;
+    points = 0; moves = 0; groups = 0; threads = 0; longestChain = 0; largestGroup = 0;
     running = true; finished = false; result = ''; pressed = false;
     held.clear();
     startAt = endAt = ticks(); lastMouse = [-1, -1];
@@ -96,6 +101,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     // Freeplay carries on past a booch: repaint the loom or shuttle to go on.
     if (creating()) resolution.booched = false;
     view.batten(resolution, now, (clears, chain) => {
+      points += clearPoints(clears, chain);
       groups += clears.length;
       threads += clears.reduce((sum, group) => sum + group.cells.length, 0);
       largestGroup = Math.max(largestGroup, ...clears.map(group => group.cells.length));
@@ -217,7 +223,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   }, { variant: 'primary', label: () => running ? 'Stop' : 'Start', disabled: () => replays?.isPlaying ?? false });
   pause.install(panel, () => running);
   panel.clock(() => board ? { label: 'Time', ms: Math.max(0, (running ? ticks() : endAt) - startAt) } : null);
-  panel.score('Bolt').stats(['', 'Now'], () => [['Groups', board?.goal === Infinity ? String(groups) : `${groups} / ${board?.info.target ?? difficultyInfo(difficulty).target}`]]);
+  panel.score('Bolt').stats(['', 'Now'], () => [['Score', shownScore().toFixed(2)], ['Groups', board?.goal === Infinity ? String(groups) : `${groups} / ${board?.info.target ?? difficultyInfo(difficulty).target}`]]);
   panel.controlSettings.group('Controls').hint(() => 'Slide the shuttle with the mouse or Left/Right. Click or press Space to batten. Escape pauses.');
   // The loom's text can be copied in any mode, and pasted, dealt anew or painted while weaving in Freeplay.
   const createOnly = () => mode !== 'create';
@@ -276,11 +282,13 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })),
   ]);
   panel.results(() => finished ? { title: result, rows: [
+    ['Score', shownScore().toFixed(2)], ['Points', points.toFixed(2)],
     ['Groups cleared', String(groups)], ['Threads cleared', String(threads)], ['Shuttles placed', String(moves)],
     ['Longest chain', String(longestChain)], ['Largest group', String(largestGroup)],
   ] } : null);
   historyGroup(panel, () => store.history(historyKey()), [
-    { label: 'Groups', value: game => String(game.score) },
+    { label: 'Score', value: game => game.score.toFixed(2) },
+    { label: 'Groups', value: game => String(game.groups) },
     { label: 'Chain', value: game => String(game.longestChain) },
     { label: 'Result', value: game => String(game.outcome) },
   ], 'Past bolts', {

@@ -1,3 +1,4 @@
+import { difficultyFactor } from '../../core/scoring';
 import {
   BONUS_SETS, BilgeBoard, BilgeScore, COLOR_COUNT, CRAB, CRAB_PROB, EMPTY, HEIGHT, JELLY, JELLY_PROB, LEVEL_POINTS, PUFFER, PUFFER_PROB, WIDTH,
   runCells, token, type, type Cell, type Rise, type Run,
@@ -153,7 +154,7 @@ export class BilgingGame {
   }
   get busy(): boolean { return this.scenes.length > 0; }
   get tokens(): number { return this.tokenCounts.reduce((a, b) => a + b, 0); }
-  get efficiency(): number { return this.moves ? this.points / this.moves : 0; }
+  get efficiency(): number { return (this.moves ? this.points / this.moves : 0) * difficultyFactor(this.settings.difficulty); }
   get dry(): boolean { return this.cursor.y >= this.settings.water; }
   moveCursor(dx: number, dy: number): void {
     const x = Math.max(this.cursor.x + dx, 0), y = Math.max(this.cursor.y + dy, 0);
