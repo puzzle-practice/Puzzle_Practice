@@ -3275,7 +3275,7 @@ describe('Navigation sessions and replay', () => {
 describe('Forage Den art', () => {
   it.each([undefined, 3, 5])('plays Den with the selected moon limit %s, defaulting to one', async (limit) => {
     const { MoonField } = await import('./forage/werewolf');
-    const spawn = vi.spyOn(MoonField.prototype, 'spawn');
+    const initialize = vi.spyOn(MoonField.prototype, 'initialize');
     const store = new Store('forage');
     store.set('settings', { mode: 'ci', den: 'den' });
     const { panel, buttons, selections } = panelHarness();
@@ -3289,13 +3289,14 @@ describe('Forage Den art', () => {
       expect(store.get('settings', {})).toMatchObject({ maxMoons: limit });
     }
     buttons.get('Play::Start')!();
-    expect((spawn.mock.contexts.at(-1) as InstanceType<typeof MoonField>).maxMoons).toBe(limit ?? 1);
+    expect((initialize.mock.contexts.at(-1) as InstanceType<typeof MoonField>).active).toHaveLength(0);
+    expect((initialize.mock.contexts.at(-1) as InstanceType<typeof MoonField>).maxMoons).toBe(limit ?? 1);
     instance.dispose?.();
   });
 
   it.each(['den', 'exp'] as const)('lets ant bites charge moons only outside Den (Exp) (%s)', async (den) => {
     const { MoonField } = await import('./forage/werewolf');
-    const spawn = vi.spyOn(MoonField.prototype, 'spawn');
+    const initialize = vi.spyOn(MoonField.prototype, 'initialize');
     const store = new Store('forage');
     store.set('settings', { mode: 'ci', den });
     const { panel, buttons } = panelHarness();
@@ -3303,13 +3304,14 @@ describe('Forage Den art', () => {
     const factory = (await import('./forage/index')).default;
     const instance = await factory({ screen, input: { mouse: [-1, -1] }, panel, store, ticks: () => 0 } as unknown as PuzzleContext);
     buttons.get('Play::Start')!();
-    expect((spawn.mock.contexts.at(-1) as InstanceType<typeof MoonField>).antsCharge).toBe(den !== 'exp');
+    expect((initialize.mock.contexts.at(-1) as InstanceType<typeof MoonField>).active).toHaveLength(0);
+    expect((initialize.mock.contexts.at(-1) as InstanceType<typeof MoonField>).antsCharge).toBe(den !== 'exp');
     instance.dispose?.();
   });
 
   it('opens saved Gauntlet moons as Den, keeping their moon limit', async () => {
     const { MoonField } = await import('./forage/werewolf');
-    const spawn = vi.spyOn(MoonField.prototype, 'spawn');
+    const initialize = vi.spyOn(MoonField.prototype, 'initialize');
     const store = new Store('forage');
     store.set('settings', { mode: 'ci', moons: true, maxMoons: 2, roundSeconds: 0 });
     const { panel, buttons } = panelHarness();
@@ -3317,7 +3319,8 @@ describe('Forage Den art', () => {
     const factory = (await import('./forage/index')).default;
     const instance = await factory({ screen, input: { mouse: [-1, -1] }, panel, store, ticks: () => 0 } as unknown as PuzzleContext);
     buttons.get('Play::Start')!();
-    expect((spawn.mock.contexts.at(-1) as InstanceType<typeof MoonField>).maxMoons).toBe(2);
+    expect((initialize.mock.contexts.at(-1) as InstanceType<typeof MoonField>).active).toHaveLength(0);
+    expect((initialize.mock.contexts.at(-1) as InstanceType<typeof MoonField>).maxMoons).toBe(2);
     instance.dispose?.();
   });
 
@@ -3378,7 +3381,7 @@ describe('Forage Den art', () => {
 });
 
 describe('puzzle completion during replay', () => {
-  it.each([['ci', 1], ['werewolf', 1], ['ci', 5], ['ci', 6]] as const)('preserves historical Forage %s version %s replay rules', async (mode, version) => {
+  it.each([['ci', 1], ['werewolf', 1], ['ci', 5], ['ci', 6], ['ci', 10]] as const)('preserves historical Forage %s version %s replay rules', async (mode, version) => {
     const { encodeReplayBlob, replayMetadata } = await import('../core/replay');
     const { saveReplayFile } = await import('../core/replay-storage');
     const { MoonField } = await import('./forage/werewolf');
@@ -3408,7 +3411,11 @@ describe('puzzle completion during replay', () => {
     await vi.waitFor(() => expect(recorder.hasPlayableAt(tape.at)).toBe(true));
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
     expect(await recorder.playAt(tape.at)).toBe(true);
-    if (mode === 'werewolf' || version >= 5) expect((spawn.mock.contexts.at(-1) as InstanceType<typeof MoonField>).maxMoons).toBe(version === 6 ? 1 : 2);
+    if (mode === 'werewolf' || version >= 5) {
+      const moons = spawn.mock.contexts.at(-1) as InstanceType<typeof MoonField>;
+      expect(moons.maxMoons).toBe(version >= 6 ? 1 : 2);
+      expect(moons.active).toHaveLength(1);
+    }
     perf.mockReturnValue(tape.duration);
     instance.frame([]);
     const report = (results()[0] as { report: DutyReport }).report;
@@ -3505,10 +3512,10 @@ describe('puzzle completion during replay', () => {
         expect(histories[0][0]).toContain('ci:');
         const denSeconds = store.get<{ denSeconds?: number }>('settings', {}).denSeconds;
         const timer = den && denSeconds !== undefined && denSeconds !== 300 ? `:timer:${denSeconds}` : '';
-        expect(histories[0][0].endsWith(`:den${timer}`)).toBe(den === 'den');
-        expect(histories[0][0].endsWith(`:den-exp${timer}`)).toBe(den === 'exp');
+        expect(histories[0][0].endsWith(`:den${timer}:moons-v2`)).toBe(den === 'den');
+        expect(histories[0][0].endsWith(`:den-exp${timer}:moons-v2`)).toBe(den === 'exp');
         expect(Object.keys(data).some((k) => k.endsWith(':normalBestPerMove'))).toBe(false);
-        expect(replay).toMatchObject({ settingsVersion: 2, simulatorVersion: 10 });
+        expect(replay).toMatchObject({ settingsVersion: 2, simulatorVersion: 11 });
       }
     }
     if (puzzle === 'treasure-haul') {

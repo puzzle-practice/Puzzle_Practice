@@ -1,16 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import parity from './werewolf-parity.json';
 import { EMPTY, ForageBoard, HEIGHT, makeAnts, makeCrate, WIDTH } from './board';
 import { Forage } from './engine';
 import { MoonField, WerewolfForageBoard } from './werewolf';
 
-describe('Werewolf parity with test build 20261017062155', () => {
-  // The Java harness uses the test game's own board, scorer, dropper and moon helpers.
+describe('Werewolf replay compatibility', () => {
   for (const fixture of parity) {
     it(`seed ${fixture.seed}, difficulty ${fixture.difficulty}: 200 moves`, () => {
       let bonus = 0;
-      const game = new Forage(BigInt(fixture.seed), { beforeMove: (g) => { if (bonus) g.board.bonusMode = bonus; } }, fixture.difficulty, true);
-      // The test build keeps incoming crates off moons.
+      const game = new Forage(BigInt(fixture.seed), { beforeMove: (g) => { if (bonus) g.board.bonusMode = bonus; } }, fixture.difficulty, true, true, false, 2, true);
+      // Preserve the original crate placement rule.
       game.moons!.blocksCrates = true;
       game.moons!.antsCharge = true;
       const moons = () => game.moons!.active.map((m) => [m.id, m.x, m.y, m.phase, m.charge]);
@@ -37,13 +36,65 @@ describe('Werewolf parity with test build 20261017062155', () => {
 });
 
 describe('Werewolf moons', () => {
+  it.each([4, 5, 6])('spawns after %s clearing moves, counting each cascade once', (target) => {
+    const board = new WerewolfForageBoard(1);
+    const draw = vi.spyOn(board.rng, 'nextInt').mockReturnValueOnce(target - 4).mockReturnValue(0);
+    board.moons.initialize(board);
+    for (let move = 0; move < 8; move++) board.moons.endMove(board);
+    expect(board.moons.active).toHaveLength(0);
+    for (let move = 1; move <= target; move++) {
+      for (let clear = 0; clear < 10; clear++) board.moons.noteCleared(6, 9);
+      board.moons.endMove(board);
+      expect(board.moons.active).toHaveLength(move === target ? 1 : 0);
+    }
+    expect(board.moons.active[0]).toMatchObject({ phase: 4, charge: 0 });
+    draw.mockRestore();
+  });
+
+  it('counts from the last spawn when a moon fires early', () => {
+    const board = new WerewolfForageBoard(1);
+    const draw = vi.spyOn(board.rng, 'nextInt').mockImplementation((n) => n === 3 ? 2 : 0);
+    const first = board.moons.spawn(board)!;
+    const clearMove = () => { board.moons.noteCleared(6, 9); return board.moons.endMove(board); };
+    clearMove(); clearMove();
+    first.charge = 4;
+    expect(board.moons.takeCharged()).toBe(first);
+    for (let move = 0; move < 3; move++) expect(clearMove().spawned).toBeNull();
+    expect(clearMove().spawned).toMatchObject({ phase: 4, charge: 0 });
+    draw.mockRestore();
+  });
+
+  it('waits for space without resetting the spawn interval', () => {
+    const board = new WerewolfForageBoard(1);
+    const draw = vi.spyOn(board.rng, 'nextInt').mockReturnValue(0);
+    board.moons.initialize(board);
+    board.cells.fill(makeCrate(0, 0, 0));
+    for (let move = 0; move < 4; move++) {
+      board.moons.noteCleared(6, 9);
+      expect(board.moons.endMove(board).spawned).toBeNull();
+    }
+    for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) board.setPiece(x, y, 0);
+    expect(board.moons.endMove(board).spawned).toMatchObject({ x: 0, y: 0 });
+    draw.mockRestore();
+  });
+
+  it('keeps automatic spawning off for painted boards', () => {
+    const board = new WerewolfForageBoard(1, 8, false);
+    for (let move = 0; move < 10; move++) {
+      board.moons.noteCleared(6, 9);
+      board.moons.endMove(board);
+    }
+    expect(board.moons.active).toHaveLength(0);
+  });
+
   it.each([1, 2] as const)('caps automatic moons at %s and replaces expired moons', (limit) => {
     const game = new Forage(42, {}, 8, true, false, false, limit);
     const moons = game.moons!;
     const ids = new Set(moons.active.map((moon) => moon.id));
     let most = moons.active.length;
     let expired = 0;
-    for (let move = 0; move < 20; move++) {
+    for (let move = 0; move < 40; move++) {
+      if (limit > 1 && move < 14) for (const moon of moons.active) moon.phase = 4;
       moons.noteCleared(0, 0);
       expired += moons.endMove(game.board).expired.length;
       most = Math.max(most, moons.active.length);
@@ -62,7 +113,7 @@ describe('Werewolf moons', () => {
     expect(artOnly.cells).toEqual(normal.cells);
     expect(artOnly.moons).toBeNull();
     const moonsOnly = new Forage(42, {}, 8, true, false);
-    expect(moonsOnly.moons!.active).toHaveLength(1);
+    expect(moonsOnly.moons!.active).toHaveLength(0);
     for (const game of [artOnly, moonsOnly]) {
       game.load(Array.from({ length: WIDTH * HEIGHT }, (_, i) => (i % WIDTH + 2 * Math.floor(i / WIDTH)) % 5));
       game.board.setPiece(0, 0, 7);
@@ -74,12 +125,11 @@ describe('Werewolf moons', () => {
     expect(moonsOnly.steps.some((s) => s.monkey.length)).toBe(true);
   });
 
-  it('starts with the same fruit as Normal, then draws the first moon from the board RNG', () => {
+  it('starts with the same fruit as Normal and no moon', () => {
     const normal = new ForageBoard(42);
     const wolf = new WerewolfForageBoard(42);
     expect(wolf.cells).toEqual(normal.cells);
-    expect(wolf.moons.active).toHaveLength(1);
-    expect(wolf.moons.active[0]).toMatchObject({ phase: 4, charge: 0 });
+    expect(wolf.moons.active).toHaveLength(0);
   });
 
   it('counts repeated clears in the 2x2, while ants do not age moons', () => {
@@ -197,7 +247,7 @@ describe('Den (Exp) moons', () => {
   it('wanes a moon on the first clear of a move, once', () => {
     const board = new WerewolfForageBoard(1);
     board.moons.eagerPhase = true;
-    const moon = board.moons.active[0];
+    const moon = board.moons.spawn(board)!;
     board.moons.noteCleared(6, 9);
     expect(moon.phase).toBe(3);
     board.moons.noteCleared(6, 9);
@@ -223,7 +273,7 @@ describe('Den (Exp) moons', () => {
   it('shows the waned moon in the step that clears', () => {
     const other = new Forage(1, {}, 8, true);
     other.moons!.eagerPhase = true;
-    const moon = other.moons!.active[0];
+    const moon = other.moons!.spawn(other.board)!;
     for (let x = 0; x < WIDTH - 1 && moon.phase === 4; x++) {
       for (let y = 0; y < HEIGHT - 1 && moon.phase === 4; y++) {
         const before = other.steps.length;
