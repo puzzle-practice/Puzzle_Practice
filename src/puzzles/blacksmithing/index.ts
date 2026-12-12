@@ -1,3 +1,4 @@
+import { artworkCanvas, artworkSize, drawImage, paintArtwork } from '../../core/artwork';
 // Blacksmithing presentation and practice controls: sword, hammer, tongs, sparks,
 // legal-strike glows, combos and floating messages. Board rules live in logic.ts.
 import { SessionPause } from '../../core/pause';
@@ -178,21 +179,20 @@ function bounce(count: number, hold: number): number[] {
 
 /** A solid-colour copy of a sheet, for glows. */
 function silhouette(img: HTMLImageElement, colour: string): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = img.width;
-  canvas.height = img.height;
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(img, 0, 0);
+  return artworkCanvas(img.width, img.height, ctx => {
+  drawImage(ctx, img, 0, 0);
   ctx.globalCompositeOperation = 'source-in';
   ctx.fillStyle = colour;
   ctx.fillRect(0, 0, img.width, img.height);
-  return canvas;
+  });
 }
+
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
 
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
-  const [images] = await Promise.all([Images.load(imageUrls), loadGameFont()]);
+  const [images] = await Promise.all([Images.load(imageUrls, upscaledUrls), loadGameFont()]);
   const img = (name: string) => images.get(name);
   const sounds = new SoundBank<Sound>(soundUrls, () => replays?.isSeeking ?? false);
   const warning = new TimerWarning('gauntlet', () => replays?.isSeeking ?? false);
@@ -304,7 +304,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         ctx.save();
         ctx.translate(Math.trunc(x) + (opts.flipX ? w : 0), Math.trunc(y) + (opts.flipY ? h : 0));
         ctx.scale(opts.flipX ? -1 : 1, opts.flipY ? -1 : 1);
-        ctx.drawImage(sheet, (tile % perRow) * w, Math.floor(tile / perRow) * h, w, h, 0, 0, w, h);
+        drawImage(ctx, sheet, (tile % perRow) * w, Math.floor(tile / perRow) * h, w, h, 0, 0, w, h);
         ctx.restore();
         return true;
       },
@@ -329,7 +329,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         for (const b of bits) {
           const px = Math.trunc(x + b.vx * t);
           const py = Math.trunc(y + b.vy * t + 0.5 * b.ay * t * t);
-          ctx.drawImage(sheet, b.tile * 30, 0, 30, 28, px, py, 30, 28);
+          drawImage(ctx, sheet, b.tile * 30, 0, 30, 28, px, py, 30, 28);
         }
         return true;
       },
@@ -392,7 +392,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     // The red-hot blade slides in from the left, then the squares fade in over it.
     sword = img(BLADES[0]);
     swordPath = {
-      from: [-sword.width, SWORD_Y],
+      from: [-artworkSize(sword)[0], SWORD_Y],
       to: [0, SWORD_Y],
       start: ticks(),
       duration: quick() ? 350 : 500,
@@ -517,14 +517,11 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       sword = img(BLADES[BLADES.length - 1]);
       return;
     }
-    const canvas = document.createElement('canvas');
-    canvas.width = BLADE_W;
-    canvas.height = BLADE_H;
-    const c = canvas.getContext('2d')!;
-    c.drawImage(img(BLADES[i]), 0, 0);
+    sword = artworkCanvas(BLADE_W, BLADE_H, c => {
+    drawImage(c, img(BLADES[i]), 0, 0);
     c.globalAlpha = level - i;
-    c.drawImage(img(BLADES[i + 1]), 0, 0);
-    sword = canvas;
+    drawImage(c, img(BLADES[i + 1]), 0, 0);
+    });
   }
 
   /** No square can be struck: the squares fade, a good blade gleams, and the sword is lifted away. */
@@ -690,8 +687,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const by = 450;
     const bonus = img('bonus');
     const digits = img('bonus_integers');
-    const tile = (type: number, x: number) => ctx.drawImage(bonus, type * 42, 0, 42, 42, x, by, 42, 42);
-    const digit = (d: number, x: number) => d < 10 && ctx.drawImage(digits, d * 19, 0, 19, 31, x, by + 7, 19, 31);
+    const tile = (type: number, x: number) => drawImage(ctx, bonus, type * 42, 0, 42, 42, x, by, 42, 42);
+    const digit = (d: number, x: number) => d < 10 && drawImage(ctx, digits, d * 19, 0, 19, 31, x, by + 7, 19, 31);
     if (chain.isIdentical()) {
       tile(chain.identicalType, bx);
       screen.blit(img('x'), bx + 45, by + 10);
@@ -706,7 +703,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const sets = chain.numSets();
     if (!sets) return;
     const mark = sets % 5 === 0 ? 4 : (sets % 5) - 1;
-    ctx.drawImage(img('tally'), mark * 50, 0, 50, 46, bx + 80, by + 50, 50, 46);
+    drawImage(ctx, img('tally'), mark * 50, 0, 50, 46, bx + 80, by + 50, 50, 46);
   }
 
   /** One-strike squares are drawn red hot, as fresh squares are. */
@@ -731,7 +728,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       for (const [sy, sh, dy] of parts) {
         const dw = sw === inner ? size : b;
         const dh = sh === inner ? size : b;
-        ctx.drawImage(frame, sx, sy, sw, sh, x + dx, y + dy, dw, dh);
+        drawImage(ctx, frame, sx, sy, sw, sh, x + dx, y + dy, dw, dh);
       }
     }
     ctx.restore();
@@ -747,7 +744,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         const { type, condition } = shown[x][y];
         if (!condition) continue;
         const [px, py] = pieceXY(x, y);
-        ctx.drawImage(img(TILE_SHEETS[sheetFor(condition)]), type * CELL, 0, CELL, CELL, px, py, CELL, CELL);
+        drawImage(ctx, img(TILE_SHEETS[sheetFor(condition)]), type * CELL, 0, CELL, CELL, px, py, CELL, CELL);
       }
     }
     ctx.restore();
@@ -760,7 +757,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       const [px, py] = pieceXY(g.x, g.y);
       ctx.save();
       ctx.globalAlpha = glowAlpha * alpha;
-      ctx.drawImage(glowSheets[sheetFor(condition)][g.hot ? 1 : 0], type * CELL, 0, CELL, CELL, px, py, CELL, CELL);
+      drawImage(ctx, glowSheets[sheetFor(condition)][g.hot ? 1 : 0], type * CELL, 0, CELL, CELL, px, py, CELL, CELL);
       ctx.restore();
     }
   }
@@ -1073,7 +1070,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const icon = document.createElement('canvas');
     icon.width = icon.height = CELL;
     icon.setAttribute('aria-hidden', 'true');
-    icon.getContext('2d')!.drawImage(img(TILE_SHEETS[3]), type * CELL, 0, CELL, CELL, 0, 0, CELL, CELL);
+    paintArtwork(icon, CELL, CELL, c => drawImage(c, img(TILE_SHEETS[3]), type * CELL, 0, CELL, CELL, 0, 0, CELL, CELL));
     button.append(icon, document.createTextNode(`${PIECE_CHARS[type]} · ${PIECE_NAMES[type]}`));
     button.addEventListener('click', () => { palettePiece = palettePiece === type ? null : type; panel.used(); });
     panel.addSync(() => {
