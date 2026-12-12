@@ -33,8 +33,10 @@ import { type GameStyle, gameSkillStyle, type NpcStyle, skillStyle } from './npc
 import { drawFace, FACE } from './faces';
 import { Match, type MatchSettings, type NpcSettings } from './match';
 import { PLAIN_SWORDS, SWORD_COLOURS, SWORD_NAMES, isHorizontal } from './strikes';
+import { artworkCanvas, drawImage, paintArtwork } from '../../core/artwork';
 
 const imageUrls = import.meta.glob<string>('./media/*.png', { eager: true, query: '?url', import: 'default' });
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
 const swordIconUrls = import.meta.glob<string>('./media/swords/*.png', { eager: true, query: '?url', import: 'default' });
 const faceUrls = import.meta.glob<string>('./media/faces/*.png', { eager: true, query: '?url', import: 'default' });
 const soundUrls = import.meta.glob<string>('./sounds/*.ogg', { eager: true, query: '?url', import: 'default' });
@@ -240,7 +242,7 @@ function chunkVelocity(seed: number, i: number): [number, number] {
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
-  const [images, icons, faceImages] = await Promise.all([Images.load(imageUrls), Images.load(swordIconUrls), Images.load(faceUrls), loadGameFont()]);
+  const [images, icons, faceImages] = await Promise.all([Images.load(imageUrls, upscaledUrls), Images.load(swordIconUrls), Images.load(faceUrls), loadGameFont()]);
   const img = (name: string) => images.get(name);
   let replays!: ReplayRecorder;
   const sounds = new SoundBank(soundUrls, () => replays?.isSeeking ?? false);
@@ -578,33 +580,35 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     }
   }
 
+  function drawTile(c: CanvasRenderingContext2D, tile: readonly [string, number], x: number, y: number,
+    width = COL_PX, height = ROW_PX, area: readonly [number, number, number, number] = [0, 0, width, height]): void {
+    const [sx, sy, sw, sh] = area;
+    drawImage(c, img(tile[0]), tile[1] * width + sx, sy, sw, sh, x, y, sw, sh);
+  }
+
   function drawPiece(p: number, x: number, y: number, alpha = 1): void {
     if (p === EMPTY) return;
     const tile = tileOf(p);
     if (!tile) return;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(img(tile[0]), tile[1] * COL_PX, 0, COL_PX, ROW_PX, Math.trunc(x), Math.trunc(y), COL_PX, ROW_PX);
+    drawTile(ctx, tile, Math.trunc(x), Math.trunc(y));
     ctx.globalAlpha = 1;
   }
 
-  /** The pair's first piece is outlined in white (a 1px white glow). */
+  /** The pair's first piece keeps its one-logical-pixel outline at either resolution. */
   const glowCache = new Map<number, HTMLCanvasElement>();
   function glowing(p: number): HTMLCanvasElement {
     let canvas = glowCache.get(p);
     if (canvas) return canvas;
-    canvas = document.createElement('canvas');
-    canvas.width = COL_PX + 2;
-    canvas.height = ROW_PX + 2;
-    const c = canvas.getContext('2d')!;
     const tile = tileOf(p)!;
-    for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2], [0, 0], [2, 2], [0, 2], [2, 0]]) {
-      c.drawImage(img(tile[0]), tile[1] * COL_PX, 0, COL_PX, ROW_PX, dx, dy, COL_PX, ROW_PX);
-    }
-    c.globalCompositeOperation = 'source-in';
-    c.fillStyle = 'rgba(255,255,255,0.5)';
-    c.fillRect(0, 0, canvas.width, canvas.height);
-    c.globalCompositeOperation = 'source-over';
-    c.drawImage(img(tile[0]), tile[1] * COL_PX, 0, COL_PX, ROW_PX, 1, 1, COL_PX, ROW_PX);
+    canvas = artworkCanvas(COL_PX + 2, ROW_PX + 2, c => {
+      for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2], [0, 0], [2, 2], [0, 2], [2, 0]]) drawTile(c, tile, dx, dy);
+      c.globalCompositeOperation = 'source-in';
+      c.fillStyle = 'rgba(255,255,255,0.5)';
+      c.fillRect(0, 0, COL_PX + 2, ROW_PX + 2);
+      c.globalCompositeOperation = 'source-over';
+      drawTile(c, tile, 1, 1);
+    });
     glowCache.set(p, canvas);
     return canvas;
   }
@@ -615,7 +619,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const offset = p.bounceAt ? 1 : f.progress(now) * ROW_PX;
     const [sc, sr] = secondOf(p);
     drawPiece(p.pieces[1], sc * COL_PX, sr * ROW_PX + offset);
-    ctx.drawImage(glowing(p.pieces[0]), p.col * COL_PX - 1, p.row * ROW_PX + offset - 1);
+    drawImage(ctx, glowing(p.pieces[0]), p.col * COL_PX - 1, p.row * ROW_PX + offset - 1, COL_PX + 2, ROW_PX + 2);
   }
 
   function drawBoard(f: Fighter, now: number): void {
@@ -667,7 +671,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         const qy = Math.floor(i / 2) * (ROW_PX / 2);
         const x = b.x * COL_PX + qx + vx * t;
         const y = b.y * ROW_PX + qy + vy * t + 0.000522 * t * t / 2;
-        ctx.drawImage(img(tile[0]), tile[1] * COL_PX + qx, qy, COL_PX / 2, ROW_PX / 2, Math.trunc(x), Math.trunc(y), COL_PX / 2, ROW_PX / 2);
+        drawTile(ctx, tile, Math.trunc(x), Math.trunc(y), COL_PX, ROW_PX, [qx, qy, COL_PX / 2, ROW_PX / 2]);
       }
       ctx.globalAlpha = 1;
     }
@@ -680,7 +684,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         const [vx, vy] = chunkVelocity(hit.start + i, i);
         const x = hit.x * COL_PX + vx * 3 * t - 19;
         const y = hit.y * ROW_PX + vy * 0.6 * t + 0.0005 * t * t - 19;
-        ctx.drawImage(img('sparks'), (i % 3) * 39, 0, 39, 39, Math.trunc(x), Math.trunc(y), 39, 39);
+        drawImage(ctx, img('sparks'), (i % 3) * 39, 0, 39, 39, Math.trunc(x), Math.trunc(y), 39, 39);
       }
       ctx.globalAlpha = 1;
     }
@@ -797,7 +801,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       for (let r = 0; r < H; r++) {
         for (let c = 0; c < W; c++) {
           const tile = tileOf(f.board.get(c, r), true);
-          if (tile) ctx.drawImage(img(tile[0]), tile[1] * MINI, 0, MINI, MINI, bx + 2 + c * MINI, by + 2 + r * MINI, MINI, MINI);
+          if (tile) drawTile(ctx, tile, bx + 2 + c * MINI, by + 2 + r * MINI, MINI, MINI);
         }
       }
     }
@@ -810,7 +814,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const icon = icons.has(`sword${sword.type}`) ? icons.get(`sword${sword.type}`) : null;
     if (icon) {
       const iy = y + Math.floor((ROW_H - icon.height) / 2);
-      ctx.drawImage(icon, at.sword, iy);
+      drawImage(ctx, icon, at.sword, iy);
       const [mx, my] = input.mouse;
       if (mx >= at.sword && mx < at.sword + SWORD_W && my >= y && my < y + ROW_H) hoveredSword = index;
     }
@@ -818,7 +822,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     // over its top as YoFaceLabel draws it: 10pt, outlined, wrapped to the face's width.
     const face = faceOf(m, index, f.out);
     if (f.out && index !== 0 && m.looks[index].out === m.looks[index].layers) ctx.globalAlpha = 0.6;
-    ctx.drawImage(face, at.face + (SLOT - FACE) / 2, y + 4);
+    drawImage(ctx, face, at.face + (SLOT - FACE) / 2, y + 4);
     ctx.globalAlpha = 1;
     ctx.font = '10px Dialog, Arial, sans-serif';
     ctx.textBaseline = 'top';
@@ -839,7 +843,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     let dy = y + 2;
     const groups = Math.floor(attackers.length / 5);
     for (let i = 0; i < groups; i++) {
-      ctx.drawImage(img('group_dot'), right ? at.dots + 1 : at.dots + DOTS - 9 - 1, dy);
+      drawImage(ctx, img('group_dot'), right ? at.dots + 1 : at.dots + DOTS - 9 - 1, dy);
       dy += 10;
     }
     dy++;
@@ -1071,11 +1075,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     button.type = 'button';
     button.className = 'panel-button';
     const icon = document.createElement('canvas');
-    icon.width = COL_PX;
-    icon.height = ROW_PX;
     icon.setAttribute('aria-hidden', 'true');
     const tile = paint.piece === EMPTY ? null : tileOf(paint.piece);
-    if (tile) icon.getContext('2d')!.drawImage(img(tile[0]), tile[1] * COL_PX, 0, COL_PX, ROW_PX, 0, 0, COL_PX, ROW_PX);
+    paintArtwork(icon, COL_PX, ROW_PX, c => { if (tile) drawTile(c, tile, 0, 0); });
     button.append(icon, document.createTextNode(`${(i + 1) % 10} · ${paint.name}`));
     button.addEventListener('click', () => { recordCreate(`palette:${paletteIndex === i ? 'none' : i}`); panel.used(); });
     panel.addSync(() => {

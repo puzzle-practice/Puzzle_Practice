@@ -1,3 +1,4 @@
+import { artworkCanvas, artworkScale, drawImage } from '../../core/artwork';
 // Carpentry: the Vampire Lair's carpentry and a ship's, recreated from the Puzzle Pirates game
 // (duty/carpentry, build 20260909165753; ship carpentry and its maneuver tokens checked against
 // test build 20261017062155). The rules are in board.ts and game.ts; this file is
@@ -182,29 +183,28 @@ function compose(b: number[], a: number[]): [number, number, number, number] {
 
 /** ImageUtil.createTracedImage: a 1px outline of `colour` around the image's opaque pixels. */
 function traced(img: CanvasImageSource, sx: number, w: number, h: number, colour: [number, number, number]): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(img, sx, 0, w, h, 0, 0, w, h);
-  const data = ctx.getImageData(0, 0, w, h);
-  const px = data.data;
-  const opaque = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && px[(y * w + x) * 4 + 3] > 0;
-  const edge: number[] = [];
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (opaque(x, y)) continue;
-      if (opaque(x - 1, y) || opaque(x + 1, y) || opaque(x, y - 1) || opaque(x, y + 1)) edge.push((y * w + x) * 4);
+  const logicalWidth = w, logicalHeight = h;
+  return artworkCanvas(w, h, ctx => {
+    drawImage(ctx, img, sx, 0, logicalWidth, logicalHeight, 0, 0, logicalWidth, logicalHeight);
+    const scale = artworkScale(), w = logicalWidth * scale, h = logicalHeight * scale;
+    const data = ctx.getImageData(0, 0, w, h);
+    const px = data.data;
+    const opaque = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && px[(y * w + x) * 4 + 3] > 0;
+    const edge: number[] = [];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (opaque(x, y)) continue;
+        if (opaque(x - scale, y) || opaque(x + scale, y) || opaque(x, y - scale) || opaque(x, y + scale)) edge.push((y * w + x) * 4);
+      }
     }
-  }
-  for (const i of edge) {
-    px[i] = colour[0];
-    px[i + 1] = colour[1];
-    px[i + 2] = colour[2];
-    px[i + 3] = 255;
-  }
-  ctx.putImageData(data, 0, 0);
-  return canvas;
+    for (const i of edge) {
+      px[i] = colour[0];
+      px[i + 1] = colour[1];
+      px[i + 2] = colour[2];
+      px[i + 3] = 255;
+    }
+    ctx.putImageData(data, 0, 0);
+  });
 }
 
 /**
@@ -234,8 +234,10 @@ function holeOutline(black: HTMLCanvasElement): HTMLCanvasElement {
 
 const hexRgb = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({ screen, input, panel, store, ticks, setReplayTime }) => {
-  const [images] = await Promise.all([Images.load(imageUrls), loadGameFont()]);
+  const [images] = await Promise.all([Images.load(imageUrls, upscaledUrls), loadGameFont()]);
   const img = (name: string) => images.get(name);
   const sounds = new SoundBank(soundUrls, () => replays?.isSeeking ?? false);
   const warning = new TimerWarning('vampirate', () => replays?.isSeeking ?? false);
@@ -617,14 +619,15 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     cells.forEach(([cx, cy], k) => {
       const tx = sprite.look.texture * TEXTURE_W + sprite.look.crop[0] + (base[k][0] - minBx) * CELL;
       const ty = sprite.look.crop[1] + (base[k][1] - minBy) * CELL;
-      ctx.setTransform(t[0], t[1], t[2], t[3], Math.trunc(x) + cx * CELL + CELL / 2, Math.trunc(y) + cy * CELL + CELL / 2);
-      ctx.drawImage(texture, tx, ty, CELL, CELL, -CELL / 2, -CELL / 2, CELL, CELL);
+      ctx.save();
+      ctx.transform(t[0], t[1], t[2], t[3], Math.trunc(x) + cx * CELL + CELL / 2, Math.trunc(y) + cy * CELL + CELL / 2);
+      drawImage(ctx, texture, tx, ty, CELL, CELL, -CELL / 2, -CELL / 2, CELL, CELL);
+      ctx.restore();
     });
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
     // Token quarters go over the wood, under the outline, faded with it when held (carpentry/r.f).
     cells.forEach(([cx, cy], k) => {
       const token = piece.token(k);
-      if (token) ctx.drawImage(img('bonus'), token * TOKEN_TILE, 0, TOKEN_TILE, TOKEN_TILE, Math.trunc(x) + cx * CELL, Math.trunc(y) + cy * CELL, CELL, CELL);
+      if (token) drawImage(ctx, img('bonus'), token * TOKEN_TILE, 0, TOKEN_TILE, TOKEN_TILE, Math.trunc(x) + cx * CELL, Math.trunc(y) + cy * CELL, CELL, CELL);
     });
     ctx.restore();
     outline(cells, x, y, look().outlines[sprite.state]);
@@ -669,7 +672,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   /** A whole token, its four quarters around a centre (the game's own token animations are blank). */
   function drawToken(type: number, cx: number, cy: number): void {
     for (let q = 0; q < 4; q++) {
-      ctx.drawImage(img('bonus'), ((type << 2) | q) * TOKEN_TILE, 0, TOKEN_TILE, TOKEN_TILE, Math.trunc(cx) - CELL + (q & 1) * CELL, Math.trunc(cy) - CELL + (q >> 1) * CELL, CELL, CELL);
+      drawImage(ctx, img('bonus'), ((type << 2) | q) * TOKEN_TILE, 0, TOKEN_TILE, TOKEN_TILE, Math.trunc(cx) - CELL + (q & 1) * CELL, Math.trunc(cy) - CELL + (q >> 1) * CELL, CELL, CELL);
     }
   }
 

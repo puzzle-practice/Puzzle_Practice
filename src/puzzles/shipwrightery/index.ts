@@ -1,3 +1,4 @@
+import { artworkCanvas, drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { getWarningTimer, SoundBank } from '../../core/audio';
@@ -53,18 +54,19 @@ const codec: ReplaySettingsCodec = {
   },
 };
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
-  const images = await Images.load(imageUrls);
+  const images = await Images.load(imageUrls, upscaledUrls);
   await loadGameFont();
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const ticks = pause.ticks;
   const ctx = screen.ctx;
-  const whitePieces = document.createElement('canvas');
-  whitePieces.width = 300; whitePieces.height = 60;
-  const whiteContext = whitePieces.getContext('2d')!;
-  whiteContext.drawImage(images.get('pieces'), 0, 0);
-  whiteContext.globalCompositeOperation = 'source-in';
-  whiteContext.fillStyle = '#fff'; whiteContext.fillRect(0, 0, 300, 60);
+  const whitePieces = artworkCanvas(300, 60, c => {
+    drawImage(c, images.get('pieces'), 0, 0);
+    c.globalCompositeOperation = 'source-in';
+    c.fillStyle = '#fff'; c.fillRect(0, 0, 300, 60);
+  });
   let replays!: ReplayRecorder;
   const sounds = new SoundBank(soundUrls, () => !!replays && (replays.isSeeking || replays.isAdvancing));
   let difficulty = Math.max(0, Math.min(8, Math.trunc(store.get('difficulty', 8))));
@@ -267,10 +269,10 @@ export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplay
     ctx.save(); ctx.globalAlpha = alpha;
     if (scale !== 1) ctx.imageSmoothingEnabled = true;
     const dx = x + size * (1 - scale) / 2, dy = y + size * (1 - scale) / 2;
-    ctx.drawImage(images.get(small ? 'pieces_small' : 'pieces'), TILE[type] * size, 0, size, size, dx, dy, size * scale, size * scale);
+    drawImage(ctx, images.get(small ? 'pieces_small' : 'pieces'), TILE[type] * size, 0, size, size, dx, dy, size * scale, size * scale);
     if (white > 0) {
       ctx.globalAlpha = alpha * white;
-      ctx.drawImage(whitePieces, TILE[type] * 60, 0, 60, 60, dx, dy, size * scale, size * scale);
+      drawImage(ctx, whitePieces, TILE[type] * 60, 0, 60, 60, dx, dy, size * scale, size * scale);
     }
     ctx.restore();
   }
@@ -455,7 +457,7 @@ export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplay
     const icon = document.createElement('canvas');
     icon.width = icon.height = CELL;
     icon.setAttribute('aria-hidden', 'true');
-    icon.getContext('2d')!.drawImage(images.get('pieces'), TILE[material] * CELL, 0, CELL, CELL, 0, 0, CELL, CELL);
+    paintArtwork(icon, CELL, CELL, c => drawImage(c, images.get('pieces'), TILE[material] * CELL, 0, CELL, CELL, 0, 0, CELL, CELL));
     button.append(icon, document.createTextNode(`${material + 1} · ${name}`));
     button.addEventListener('click', () => { record(`palette:${paletteMaterial === material ? -1 : material}`); panel.used(); });
     panel.addSync(() => {
@@ -474,8 +476,9 @@ export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplay
     const w = Math.max(...xs) - Math.min(...xs) + 1, h = Math.max(...ys) - Math.min(...ys) + 1, side = Math.max(w, h, 3);
     icon.width = icon.height = side * 24;
     const left = (side - w) * 12 - Math.min(...xs) * 24, top = (side - h) * 12 - Math.min(...ys) * 24;
-    const g = icon.getContext('2d')!;
-    for (const [t, x, y] of pattern?.cells ?? []) g.drawImage(images.get('pieces_small'), TILE[t] * 24, 0, 24, 24, left + x * 24, top + y * 24, 24, 24);
+    paintArtwork(icon, side * 24, side * 24, c => {
+      for (const [t, x, y] of pattern?.cells ?? []) drawImage(c, images.get('pieces_small'), TILE[t] * 24, 0, 24, 24, left + x * 24, top + y * 24, 24, 24);
+    });
     return icon;
   }
   const patternName = (p: Pattern) => p.id[0].toUpperCase() + p.id.slice(1);

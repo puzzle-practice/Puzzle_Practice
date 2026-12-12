@@ -1,3 +1,4 @@
+import { drawImage } from '../../core/artwork';
 import type { Images } from '../../core/assets';
 import type { Panel } from '../../core/panel';
 import { Store } from '../../core/storage';
@@ -23,12 +24,12 @@ export function drawTarget(ctx: CanvasRenderingContext2D, images: Images, scene:
   const sheet = target.wild ? 'star_wild' : `star_${COLOUR_NAMES[target.colour].toLowerCase()}`;
   const tile = direction + (target.wild ? (lit ? 8 : 0) : (lit ? 24 : 16));
   const left = Math.trunc(x) - 28, top = Math.trunc(y) - 28;
-  ctx.drawImage(images.get(sheet), tile * 56, 0, 56, 56, left, top, 56, 56);
+  drawImage(ctx, images.get(sheet), tile * 56, 0, 56, 56, left, top, 56, 56);
   if (!target.wild || !matchWildColour || !lit) return;
   const colour = scene.cells[target.ring * 8 + target.octant];
   // Replace only the centre with the matching target background, keeping the wild rim.
   ctx.save();
   ctx.beginPath(); ctx.arc(left + 28, top + 28, 21, 0, Math.PI * 2); ctx.clip();
-  ctx.drawImage(images.get(`star_${COLOUR_NAMES[colour].toLowerCase()}`), (24 + direction) * 56, 0, 56, 56, left, top, 56, 56);
+  drawImage(ctx, images.get(`star_${COLOUR_NAMES[colour].toLowerCase()}`), (24 + direction) * 56, 0, 56, 56, left, top, 56, 56);
   ctx.restore();
 }

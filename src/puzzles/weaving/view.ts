@@ -1,3 +1,4 @@
+import { drawImage } from '../../core/artwork';
 import type { Images } from '../../core/assets';
 import type { Screen } from '../../core/screen';
 import { drawGameText, floatAt, gameTextBox, BOARD_FONT, TEXT_WHITE, TEXT_YELLOW } from '../../core/game-text';
@@ -303,7 +304,7 @@ export class WeavingView {
       ctx.save(); ctx.translate(x + CELL / 2, y + CELL / 2); ctx.rotate(-Math.PI * 2 * t);
       const scale = 1 - Math.max(0, age - 80) / 400;
       ctx.scale(scale, scale); ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(images.get('sparks'), e.colour * 60, 0, 60, 60, -17, -17, 60, 60); ctx.restore();
+      drawImage(ctx, images.get('sparks'), e.colour * 60, 0, 60, 60, -17, -17, 60, 60); ctx.restore();
       if (age < PARTICLE_MS) for (const [vx, vy] of e.particles) {
         screen.blit(images.get('sparks'), e.x + Math.trunc(vx * age), e.y + Math.trunc(vy * age + 0.00002 * age * age),
           { area: [e.colour * 60, 0, 60, 60], alpha: Math.max(0.1, 1 - age / PARTICLE_MS) * 255 });

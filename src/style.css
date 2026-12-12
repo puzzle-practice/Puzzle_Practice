@@ -155,6 +155,16 @@ a {
   min-width: 0;
 }
 
+.puzzle-display .play { grid-template-columns: minmax(0, var(--puzzle-native-width)) minmax(260px, 320px); }
+#app.puzzle-display-sized { max-width: var(--puzzle-page-width); }
+.puzzle-display-sized .play { grid-template-columns: minmax(0, var(--puzzle-width)) minmax(260px, 320px); }
+.puzzle-display-sized .stage { width: 100%; max-width: none; }
+
+@media (max-width: 760px) {
+  .puzzle-display .play { grid-template-columns: minmax(0, 1fr); }
+  .puzzle-display-sized .stage { max-width: var(--puzzle-width); }
+}
+
 .game {
   display: block;
   width: 100%;

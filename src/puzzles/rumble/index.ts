@@ -1,3 +1,4 @@
+import { artworkRevision, drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { copyText, pasteText } from '../../core/clipboard';
 // Rumble (the game calls it boxing), from Puzzle Pirates: the board rules are in board.ts, a board
@@ -275,11 +276,13 @@ const bludgeonCategory = (type: number) => type === FISTS_TYPE ? 0 : type <= 12 
 const ORDERED_BLUDGEONS = [...BLUDGEONS].sort((a, b) => bludgeonCategory(a) - bludgeonCategory(b) || gloveName(a).localeCompare(gloveName(b)));
 const orderedBludgeonOptions = ORDERED_BLUDGEONS.map(value => ({ value, label: gloveName(value), group: BLUDGEON_CATEGORIES[bludgeonCategory(value)] }));
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
   const [images, gloveImages, faceImages, dots] = await Promise.all([
-    Images.load(imageUrls), Images.load(gloveUrls), Images.load(faceUrls), Images.load(dotUrls), loadGameFont(),
+    Images.load(imageUrls, upscaledUrls), Images.load(gloveUrls), Images.load(faceUrls), Images.load(dotUrls), loadGameFont(),
   ]);
   const img = (name: string) => images.get(name);
   const fistHighlight = impactHighlight(img('fist_hit'));
@@ -1108,11 +1111,11 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     if (!name) return;
     ctx.globalAlpha = alpha;
     if (isCharged(piece)) {
-      ctx.drawImage(img(`charged_${name}`), (Math.floor(now / 125) % 4) * BALL, 0, BALL, BALL, Math.round(x), Math.round(y), BALL, BALL);
-      ctx.drawImage(img('aura_white'), (Math.floor(now / 100) % 10) * 40, 0, 40, 40, Math.round(x) - 5, Math.round(y) - 5, 40, 40);
+      drawImage(ctx, img(`charged_${name}`), (Math.floor(now / 125) % 4) * BALL, 0, BALL, BALL, Math.round(x), Math.round(y), BALL, BALL);
+      drawImage(ctx, img('aura_white'), (Math.floor(now / 100) % 10) * 40, 0, 40, 40, Math.round(x) - 5, Math.round(y) - 5, 40, 40);
     } else {
       const frame = isDark(piece) ? 2 : isLight(piece) ? 3 : isArriving(piece) ? 4 : 0;
-      ctx.drawImage(img(`balls-${name}`), frame * BALL, 0, BALL, BALL, Math.round(x), Math.round(y), BALL, BALL);
+      drawImage(ctx, img(`balls-${name}`), frame * BALL, 0, BALL, BALL, Math.round(x), Math.round(y), BALL, BALL);
     }
     ctx.globalAlpha = 1;
   }
@@ -1122,7 +1125,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       for (let tx = x; tx < x + w; tx += sw) {
         const cw = Math.min(sw, x + w - tx);
         const ch = Math.min(sh, y + h - ty);
-        ctx.drawImage(image, sx, 0, cw, ch, tx, ty, cw, ch);
+        drawImage(ctx, image, sx, 0, cw, ch, tx, ty, cw, ch);
       }
     }
   }
@@ -1166,7 +1169,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       mouseAreaImage = canvas;
       mouseAreaFor = target;
     }
-    ctx.drawImage(mouseAreaImage, 0, 0);
+    drawImage(ctx, mouseAreaImage, 0, 0);
   }
 
   /** Landing spots, worked out again only when the aim or board changes. */
@@ -1238,7 +1241,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       const name = COLOUR_NAMES[colourOf(pop.piece)];
       if (frame < 5 && name) {
         const at = b.pixel(pop.cell);
-        ctx.drawImage(img(`explode_${name}`), frame * BALL, 0, BALL, BALL, at.x, at.y, BALL, BALL);
+        drawImage(ctx, img(`explode_${name}`), frame * BALL, 0, BALL, BALL, at.x, at.y, BALL, BALL);
       }
     }
     for (const g of f.grapes) {
@@ -1261,7 +1264,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       ctx.stroke();
       ctx.restore();
     }
-    if (f.rumless) ctx.drawImage(img('rumless_icon'), 90, 475);
+    if (f.rumless) drawImage(ctx, img('rumless_icon'), 90, 475);
     drawFists(f, now);
     drawWarnings(f, now);
     drawShouts(f, now);
@@ -1347,7 +1350,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         const p = cells[d.at];
         if (frame < 0) { drawBall(d.piece, p.x, p.y, now); continue; }
         if (frame >= 5 || !name) continue;
-        ctx.drawImage(img(`explode_${name}`), frame * BALL, 0, BALL, BALL, p.x, p.y, BALL, BALL);
+        drawImage(ctx, img(`explode_${name}`), frame * BALL, 0, BALL, BALL, p.x, p.y, BALL, BALL);
       }
     });
   }
@@ -1393,7 +1396,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       if (aiming() && fist === aim!.next.fist) drawGameText(ctx, '2', previewX + 15, VIEW_H - 33, { px: 12, family: 'dialog', bold: true, align: 'center' });
       ctx.save();
       if (inactive) ctx.filter = 'grayscale(1) brightness(0.6)';
-      if (name) ctx.drawImage(img(`longfist_${name}`), frame * 41, 0, 41, 80, o.x - 21 + wobble.x, o.y - 21 + wobble.y, 41, 80);
+      if (name) drawImage(ctx, img(`longfist_${name}`), frame * 41, 0, 41, 80, o.x - 21 + wobble.x, o.y - 21 + wobble.y, 41, 80);
       const piece = f.hand[fist];
       if (piece !== EMPTY && (control || f.phase !== 'out')) {
         const at = ballInFist(o, f.dir[fist]);
@@ -1402,13 +1405,13 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         drawBall(shown, at.x - 15 + shake.x, at.y - 15 + shake.y, now);
         if (f.charging === fist && !f.chargedHand) {
           const frame7 = Math.floor((now - f.chargeStart) * 15 / 1000) % 7;
-          ctx.drawImage(img('charge_anim'), frame7 * 50, 0, 50, 50, at.x - 25, at.y - 25, 50, 50);
+          drawImage(ctx, img('charge_anim'), frame7 * 50, 0, 50, 50, at.x - 25, at.y - 25, 50, 50);
         }
         if (f.charging === fist && f.chargedHand) {
           const since = now - (f.chargeStart + CHARGE_MS);
           if (since < 200) {
             ctx.globalAlpha = Math.max(0, 1 - since * 0.005);
-            ctx.drawImage(img('charge'), at.x - 23, at.y - 23);
+            drawImage(ctx, img('charge'), at.x - 23, at.y - 23);
             ctx.globalAlpha = 1;
           }
         }
@@ -1418,7 +1421,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         ctx.translate(o.x, o.y);
         ctx.rotate((90 - f.dir[fist] / DIR_PREC) * Math.PI / 180);
         const pointer = img('pointer');
-        ctx.drawImage(pointer, -Math.floor(pointer.width / 2), -pointer.height);
+        drawImage(ctx, pointer, -Math.floor(pointer.width / 2), -pointer.height);
         ctx.restore();
       }
       ctx.restore();
@@ -1430,9 +1433,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     if (!f.warnings || f.phase !== 'control') return;
     if (Math.floor((now - f.warnAt) / 500) % 2 === 1) return;
     const y = 1 + f.board.damage * STEP_Y;
-    if (f.warnings & 2) ctx.drawImage(img('warning_burst_left'), 1, y);
-    if (f.warnings & 4) ctx.drawImage(img('warning_burst_right'), VIEW_W - 38 - 1, y);
-    if (f.warnings & 8) ctx.drawImage(img('warning_burst_bottom'), Math.floor((VIEW_W - 81) / 2), VIEW_H - 27);
+    if (f.warnings & 2) drawImage(ctx, img('warning_burst_left'), 1, y);
+    if (f.warnings & 4) drawImage(ctx, img('warning_burst_right'), VIEW_W - 38 - 1, y);
+    if (f.warnings & 8) drawImage(ctx, img('warning_burst_bottom'), Math.floor((VIEW_W - 81) / 2), VIEW_H - 27);
   }
 
   /** A cosmetic number in [0, 1) that stays the same for a shout on every frame and in replays. */
@@ -1558,9 +1561,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     ctx.clip();
     const faceX = x + (right ? 24 : 0);
     const face = faceOf(m, index, f.out);
-    ctx.drawImage(face, faceX + (58 - FACE) / 2, y + 9);
+    drawImage(ctx, face, faceX + (58 - FACE) / 2, y + 9);
     const glove = gloveArt(m, index);
-    if (glove) ctx.drawImage(glove, faceX, y + 9, 58, Math.round(glove.height * 58 / glove.width));
+    if (glove) drawImage(ctx, glove, faceX, y + 9, 58, Math.round(glove.height * 58 / glove.width));
     // The small board.
     const bx = x + (right ? 0 : 58);
     const by = y + 19;
@@ -1600,7 +1603,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     let ax = right ? ax0 : ax0 + 58 - 9;
     const groups = Math.floor(attackers.length / 5);
     for (let i = 0; i < groups; i++) {
-      ctx.drawImage(dots.get('group_dot'), ax, y + 66 + 1);
+      drawImage(ctx, dots.get('group_dot'), ax, y + 66 + 1);
       ax += dir * 10;
     }
     ax += right ? 2 : 1;
@@ -1724,7 +1727,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(BOARD_X, BOARD_Y, VIEW_W, VIEW_H);
     const title = img('title');
-    ctx.drawImage(title, Math.round(WIDTH / 2 - title.width), 70, title.width * 2, title.height * 2);
+    drawImage(ctx, title, Math.round(WIDTH / 2 - title.width), 70, title.width * 2, title.height * 2);
     ctx.font = '13px Arial, sans-serif';
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
@@ -1981,12 +1984,10 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       button.disabled = !running || !creating();
       button.setAttribute('aria-pressed', String(palette === i));
       const furball = settings.werewolf && i === ORANGE;
-      const k = String(furball);
+      const k = `${furball}:${artworkRevision()}`;
       if (k === drawn) return;
       drawn = k;
-      const c = icon.getContext('2d')!;
-      c.clearRect(0, 0, BALL, BALL);
-      c.drawImage(img(`balls-${COLOUR_NAMES[furball ? FURBALL : i]}`), 0, 0, BALL, BALL, 0, 0, BALL, BALL);
+      paintArtwork(icon, BALL, BALL, c => drawImage(c, img(`balls-${COLOUR_NAMES[furball ? FURBALL : i]}`), 0, 0, BALL, BALL, 0, 0, BALL, BALL));
       label.textContent = `${i + 1} · ${furball ? 'Furball' : name}`;
     });
     paletteRow.append(button);
@@ -2106,20 +2107,20 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const k = `${spec.bludgeon}|${spec.colours}|${settings.werewolf}`;
     if (k === sprinkleDrawn) return;
     sprinkleDrawn = k;
-    const c = sprinkleCanvas.getContext('2d')!;
-    c.clearRect(0, 0, sprinkleCanvas.width, sprinkleCanvas.height);
+    paintArtwork(sprinkleCanvas, 9 * SPRINKLE_BALL + SPRINKLE_BALL / 2, 104, c => {
     c.font = 'bold 12px sans-serif';
     c.fillStyle = getComputedStyle(document.body).color || '#000';
     const g = createGlove();
     const icon = (piece: number, x: number, y: number) => {
       const name = COLOUR_NAMES[colourOf(piece)];
-      if (name) c.drawImage(img(`balls-${name}`), (isDark(piece) ? 2 : isLight(piece) ? 3 : 0) * BALL, 0, BALL, BALL, x, y, SPRINKLE_BALL, SPRINKLE_BALL);
+      if (name) drawImage(c, img(`balls-${name}`), (isDark(piece) ? 2 : isLight(piece) ? 3 : 0) * BALL, 0, BALL, BALL, x, y, SPRINKLE_BALL, SPRINKLE_BALL);
     };
     // The bludgeon's bottom two pattern rows, rising into nine columns: the first layer lands highest.
     c.fillText('Sprinkle, 1 layer (9)', 0, 12);
     for (let i = 0; i < 9; i++) icon(g.piece(i, 0, false), i * SPRINKLE_BALL, 18);
     c.fillText('Sprinkle, 2 layers', 0, 56);
     for (let j = 0; j < 2; j++) for (let i = 0; i < 9; i++) icon(g.piece(i, j, false), i * SPRINKLE_BALL + (j * SPRINKLE_BALL) / 2, 62 + j * SPRINKLE_BALL * 0.8);
+    });
   });
   const punchGroup = punchTab.group('Punch');
   punchGroup
