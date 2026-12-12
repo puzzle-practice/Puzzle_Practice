@@ -1,3 +1,4 @@
+import { drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { SoundBank } from '../../core/audio';
@@ -28,10 +29,12 @@ const cellAt = ([x, y]: Point): [number, number] | null => {
   return col >= 0 && col < 10 && row >= 1 && row < 11 ? [row, col] : null;
 };
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const ticks = pause.ticks;
-  const images = await Images.load(import.meta.glob<string>('./media/*.png', { eager: true, query: '?url', import: 'default' }));
+  const images = await Images.load(import.meta.glob<string>('./media/*.png', { eager: true, query: '?url', import: 'default' }), upscaledUrls);
   await loadGameFont();
   let replays: ReplayRecorder;
   const sounds = new SoundBank(import.meta.glob<string>('./sounds/*.mp3', { eager: true, query: '?url', import: 'default' }),
@@ -240,7 +243,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const icon = document.createElement('canvas');
     icon.width = icon.height = CELL;
     icon.setAttribute('aria-hidden', 'true');
-    if (colour >= 0) icon.getContext('2d')!.drawImage(images.get('pieces'), colour * CELL, 0, CELL, CELL, 0, 0, CELL, CELL);
+    paintArtwork(icon, CELL, CELL, c => { if (colour >= 0) drawImage(c, images.get('pieces'), colour * CELL, 0, CELL, CELL, 0, 0, CELL, CELL); });
     button.append(icon, document.createTextNode(`${key} · ${name}`));
     button.addEventListener('click', () => { record(`palette:${paletteColour === colour ? 'none' : colour}`); panel.used(); });
     panel.addSync(() => {
