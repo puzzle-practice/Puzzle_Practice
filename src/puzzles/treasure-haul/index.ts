@@ -1,3 +1,4 @@
+import { artworkCanvas, artworkRevision, artworkScale, drawImage, paintArtwork } from '../../core/artwork';
 // Treasure Haul presentation and session controls. Pieces float upward into the net;
 // earned chests and practice drills share the same board animations. Rules live in logic.ts.
 import { SessionPause } from '../../core/pause';
@@ -232,12 +233,9 @@ const emptyTally = (): Tally => ({ moves: 0, points: 0, bestMove: 0, coins: 0, g
 
 /** A copy of the purple hands tinted to a skin tone, keeping their shading. */
 function tint(img: HTMLImageElement): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = img.width;
-  canvas.height = img.height;
-  const c = canvas.getContext('2d')!;
-  c.drawImage(img, 0, 0);
-  const data = c.getImageData(0, 0, img.width, img.height);
+  return artworkCanvas(img.width, img.height, c => {
+  drawImage(c, img, 0, 0);
+  const data = c.getImageData(0, 0, img.width * artworkScale(), img.height * artworkScale());
   const d = data.data;
   for (let i = 0; i < d.length; i += 4) {
     const r = d[i];
@@ -249,13 +247,15 @@ function tint(img: HTMLImageElement): HTMLCanvasElement {
     for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, Math.round(SKIN[k] * v * 1.1));
   }
   c.putImageData(data, 0, 0);
-  return canvas;
+  });
 }
+
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
 
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
-  const [images] = await Promise.all([Images.load(imageUrls), loadGameFont()]);
+  const [images] = await Promise.all([Images.load(imageUrls, upscaledUrls), loadGameFont()]);
   let artwork = store.get<Artwork>('artwork', 'vampirate');
   if (!ARTWORK.some((option) => option.value === artwork)) artwork = 'vampirate';
   const img = (name: string) => {
@@ -409,17 +409,17 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     if (piece === EMPTY) return;
     if (isChest(piece)) {
       if (!isChestOrigin(piece)) return;
-      ctx.drawImage(img(chestSheet(false)), chestValue(piece) * 2 * CELL, 0, 2 * CELL, 2 * CELL, x, y, 2 * CELL, 2 * CELL);
+      drawImage(ctx, img(chestSheet(false)), chestValue(piece) * 2 * CELL, 0, 2 * CELL, 2 * CELL, x, y, 2 * CELL, 2 * CELL);
       return;
     }
-    ctx.drawImage(img(`piece${piece}`), 0, 0, CELL, CELL, Math.trunc(x), Math.trunc(y), CELL, CELL);
+    drawImage(ctx, img(`piece${piece}`), 0, 0, CELL, CELL, Math.trunc(x), Math.trunc(y), CELL, CELL);
   }
 
   /** One frame of an animated strip, looping at fps. */
   function drawFrame(sheet: Drawable, size: number, fps: number, start: number, now: number, x: number, y: number): void {
     const frames = Math.max(1, Math.floor(sheet.width / size));
     const f = Math.floor(((now - start) * fps) / 1000) % frames;
-    ctx.drawImage(sheet, f * size, 0, size, size, Math.trunc(x), Math.trunc(y), size, size);
+    drawImage(ctx, sheet, f * size, 0, size, size, Math.trunc(x), Math.trunc(y), size, size);
   }
 
   /** A floating message, moved clear of any already showing (PuzzleBoardView.f's arranger). */
@@ -1018,10 +1018,10 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     ctx.rect(0, 0, WIDTH, top);
     ctx.clip();
     const pile = img('gold_pile');
-    ctx.drawImage(pile, 0, NET_LINE - Math.max(0, Math.min(pile.height, Math.round((gold / 10000) * pile.height))));
+    drawImage(ctx, pile, 0, NET_LINE - Math.max(0, Math.min(pile.height, Math.round((gold / 10000) * pile.height))));
     const pose = handsPose(now);
-    ctx.drawImage(hands, pose.tile * 58, 0, 58, 73, 225 - 29, Math.trunc(pose.y), 58, 73);
-    ctx.drawImage(img('net_haul'), netFrame(now) * 450, 0, 450, 109, 0, NET_LINE - 9, 450, 109);
+    drawImage(ctx, hands, pose.tile * 58, 0, 58, 73, 225 - 29, Math.trunc(pose.y), 58, 73);
+    drawImage(ctx, img('net_haul'), netFrame(now) * 450, 0, 450, 109, 0, NET_LINE - 9, 450, 109);
     // Mini pieces come up from the board to the net in 300ms, then drop into it in 200ms.
     for (const m of minis) {
       const chest = isChest(m.piece);
@@ -1029,7 +1029,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       const t = now - m.start;
       const mid = NET_LINE + size / 2;
       const y = t < 300 ? top + ((mid - top) * t) / 300 : mid + ((NET_LINE - size - mid) * (t - 300)) / 200;
-      if (chest) ctx.drawImage(img(chestSheet(true)), chestValue(m.piece) * size, 0, size, size, m.x, Math.trunc(y), size, size);
+      if (chest) drawImage(ctx, img(chestSheet(true)), chestValue(m.piece) * size, 0, size, size, m.x, Math.trunc(y), size, size);
       else drawFrame(img(`minipiece${m.piece}`), MINI, m.fps, m.start, now, m.x, y);
     }
     ctx.restore();
@@ -1061,7 +1061,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     if (showEmeraldSightLines && board && !intro && stable && actionCount() === 0) drawEmeraldSightLines();
     if (active && board) {
       const cursorImage = img('cursor');
-      ctx.drawImage(cursorImage, cursor[0] * CELL - (cursorImage.width - CELL) / 2,
+      drawImage(ctx, cursorImage, cursor[0] * CELL - (cursorImage.width - CELL) / 2,
         (H - 1 - cursor[1]) * CELL - (cursorImage.height - 2 * CELL) / 2);
     }
     // Sparks fly out for 900ms, fading after the first 200ms.
@@ -1229,8 +1229,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       // Align the frame with the existing grid so artwork changes preserve pointer and replay positions.
       const sourceTop = TOP - 20;
       const background = img('background');
-      ctx.drawImage(background, 0, 0, WIDTH, sourceTop, 0, 0, WIDTH, TOP);
-      ctx.drawImage(background, 0, sourceTop, WIDTH, background.height - sourceTop,
+      drawImage(ctx, background, 0, 0, WIDTH, sourceTop, 0, 0, WIDTH, TOP);
+      drawImage(ctx, background, 0, sourceTop, WIDTH, background.height - sourceTop,
         0, TOP, WIDTH, background.height - sourceTop);
     } else screen.blit(img('background'), 0, 0);
     drawTop(now);
@@ -1328,19 +1328,20 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const icon = document.createElement('canvas');
     icon.width = icon.height = CELL;
     icon.setAttribute('aria-hidden', 'true');
-    const iconCtx = icon.getContext('2d')!;
-    let iconArt: Artwork | null = null;
+    let iconArt = '';
     button.append(icon, document.createTextNode(`${i + 1} · ${PIECE_NAMES[i]}`));
     button.addEventListener('click', () => { palettePaint = palettePaint === what ? null : what; panel.used(); });
     panel.addSync(() => {
       button.disabled = !creating();
       button.setAttribute('aria-pressed', String(palettePaint === what));
-      if (iconArt === artwork) return;
-      iconArt = artwork;
-      iconCtx.clearRect(0, 0, CELL, CELL);
+      const key = `${artwork}:${artworkRevision()}`;
+      if (iconArt === key) return;
+      iconArt = key;
+      paintArtwork(icon, CELL, CELL, iconCtx => {
       const chest = 'LMH'.indexOf(what);
-      if (chest >= 0) iconCtx.drawImage(img(chestSheet(false)), chest * 2 * CELL, 0, 2 * CELL, 2 * CELL, 0, 0, CELL, CELL);
-      else iconCtx.drawImage(img(`piece${what === 'R' ? RUBY : what === 'E' ? EMERALD : what}`), 0, 0, CELL, CELL, 0, 0, CELL, CELL);
+      if (chest >= 0) drawImage(iconCtx, img(chestSheet(false)), chest * 2 * CELL, 0, 2 * CELL, 2 * CELL, 0, 0, CELL, CELL);
+      else drawImage(iconCtx, img(`piece${what === 'R' ? RUBY : what === 'E' ? EMERALD : what}`), 0, 0, CELL, CELL, 0, 0, CELL, CELL);
+      });
     });
     palette.append(button);
   });
