@@ -180,10 +180,10 @@ function bounce(count: number, hold: number): number[] {
 /** A solid-colour copy of a sheet, for glows. */
 function silhouette(img: HTMLImageElement, colour: string): HTMLCanvasElement {
   return artworkCanvas(img.width, img.height, ctx => {
-  drawImage(ctx, img, 0, 0);
-  ctx.globalCompositeOperation = 'source-in';
-  ctx.fillStyle = colour;
-  ctx.fillRect(0, 0, img.width, img.height);
+    drawImage(ctx, img, 0, 0);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, img.width, img.height);
   });
 }
 
@@ -518,9 +518,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       return;
     }
     sword = artworkCanvas(BLADE_W, BLADE_H, c => {
-    drawImage(c, img(BLADES[i]), 0, 0);
-    c.globalAlpha = level - i;
-    drawImage(c, img(BLADES[i + 1]), 0, 0);
+      drawImage(c, img(BLADES[i]), 0, 0);
+      c.globalAlpha = level - i;
+      drawImage(c, img(BLADES[i + 1]), 0, 0);
     });
   }
 

@@ -185,25 +185,25 @@ function compose(b: number[], a: number[]): [number, number, number, number] {
 function traced(img: CanvasImageSource, sx: number, w: number, h: number, colour: [number, number, number]): HTMLCanvasElement {
   const logicalWidth = w, logicalHeight = h;
   return artworkCanvas(w, h, ctx => {
-  drawImage(ctx, img, sx, 0, logicalWidth, logicalHeight, 0, 0, logicalWidth, logicalHeight);
-  const scale = artworkScale(), w = logicalWidth * scale, h = logicalHeight * scale;
-  const data = ctx.getImageData(0, 0, w, h);
-  const px = data.data;
-  const opaque = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && px[(y * w + x) * 4 + 3] > 0;
-  const edge: number[] = [];
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (opaque(x, y)) continue;
-      if (opaque(x - scale, y) || opaque(x + scale, y) || opaque(x, y - scale) || opaque(x, y + scale)) edge.push((y * w + x) * 4);
+    drawImage(ctx, img, sx, 0, logicalWidth, logicalHeight, 0, 0, logicalWidth, logicalHeight);
+    const scale = artworkScale(), w = logicalWidth * scale, h = logicalHeight * scale;
+    const data = ctx.getImageData(0, 0, w, h);
+    const px = data.data;
+    const opaque = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && px[(y * w + x) * 4 + 3] > 0;
+    const edge: number[] = [];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (opaque(x, y)) continue;
+        if (opaque(x - scale, y) || opaque(x + scale, y) || opaque(x, y - scale) || opaque(x, y + scale)) edge.push((y * w + x) * 4);
+      }
     }
-  }
-  for (const i of edge) {
-    px[i] = colour[0];
-    px[i + 1] = colour[1];
-    px[i + 2] = colour[2];
-    px[i + 3] = 255;
-  }
-  ctx.putImageData(data, 0, 0);
+    for (const i of edge) {
+      px[i] = colour[0];
+      px[i + 1] = colour[1];
+      px[i + 2] = colour[2];
+      px[i + 3] = 255;
+    }
+    ctx.putImageData(data, 0, 0);
   });
 }
 

@@ -1,8 +1,9 @@
 // Shared canvas drawing operations:
 // fixed logical size, images blitted at their top-left, text drawn from its top-left.
 
-export type Drawable = HTMLImageElement | HTMLCanvasElement;
 import { artworkSize, drawImage } from './artwork';
+
+export type Drawable = HTMLImageElement | HTMLCanvasElement;
 
 /** Text metrics: CSS family, pixel size and baseline ascent. */
 export interface FontSpec {

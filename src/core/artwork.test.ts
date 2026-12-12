@@ -42,4 +42,24 @@ describe('shared artwork drawing', () => {
     expect(paint).toHaveBeenCalledTimes(2);
     expect(ctx.drawImage).toHaveBeenLastCalledWith(surface, 0, 0, 54, 80, 3, 4, 27, 40);
   });
+
+  it('keeps failed images usable at native resolution and retries only after toggling', async () => {
+    const decode = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    vi.stubGlobal('Image', class { naturalWidth = 54; naturalHeight = 80; decode = decode; src = ''; });
+    const original = { width: 27, height: 40, naturalWidth: 27, naturalHeight: 40 } as HTMLImageElement;
+    registerUpscaled(original, 'optional.png');
+    const ctx = { drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
+    setUpscaledPieces(true);
+    drawImage(ctx, original, 1, 2);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    drawImage(ctx, original, 1, 2);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(ctx.drawImage).toHaveBeenLastCalledWith(original, 1, 2);
+    setUpscaledPieces(false); setUpscaledPieces(true);
+    drawImage(ctx, original, 1, 2);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    drawImage(ctx, original, 1, 2);
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(ctx.drawImage).toHaveBeenLastCalledWith(expect.objectContaining({ src: 'optional.png' }), 0, 0, 54, 80, 1, 2, 27, 40);
+  });
 });

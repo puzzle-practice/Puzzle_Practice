@@ -20,11 +20,16 @@ export function puzzleSize(value: unknown): PuzzleSize {
 /** Carry the local SF trial's choices over once, without replacing global choices. */
 export function migrateDisplayPreferences(): void {
   const sf = new Store('swordfight');
+  let changed = false;
   for (const key of ['upscaledPieces', 'puzzleSize'] as const) {
     if (preferences.get<unknown>(key, null) !== null) continue;
     const old = sf.get<unknown>(key, null);
-    if (old !== null) preferences.set(key, key === 'puzzleSize' ? puzzleSize(old) : old === true);
+    if (old !== null) {
+      preferences.set(key, key === 'puzzleSize' ? puzzleSize(old) : old === true);
+      changed = true;
+    }
   }
+  if (changed) listeners.forEach(listener => listener());
 }
 
 export const upscaledPieces = (): boolean => preferences.get<unknown>('upscaledPieces', false) === true;

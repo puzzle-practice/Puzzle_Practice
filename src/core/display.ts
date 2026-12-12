@@ -1,13 +1,15 @@
 import type { Screen } from './screen';
 import { getPuzzleSize, subscribeDisplay, upscaledPieces } from './display-preferences';
+import { refreshArtworkPreference } from './artwork';
 
 /** Shared page sizing; canvas/input coordinates remain logical for every puzzle. */
 export function puzzleDisplay(screen: Screen) {
   const app = screen.canvas.closest<HTMLElement>('#app');
   app?.classList.add('puzzle-display');
   const update = () => {
+    refreshArtworkPreference();
     screen.setResolution(upscaledPieces() ? 2 : 1);
-    if (!app) return;
+    if (!app || screen.canvas.closest('#app') !== app) return;
     const size = getPuzzleSize();
     app.classList.toggle('puzzle-display-sized', size !== 'current');
     const width = size === 'fit'
@@ -23,6 +25,7 @@ export function puzzleDisplay(screen: Screen) {
   return () => {
     unsubscribe();
     window.removeEventListener('resize', update);
+    if (screen.canvas.closest('#app') !== app) return;
     app?.classList.remove('puzzle-display', 'puzzle-display-sized');
     for (const key of ['--puzzle-native-width', '--puzzle-width', '--puzzle-page-width']) app?.style.removeProperty(key);
   };

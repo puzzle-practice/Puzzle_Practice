@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runPuzzle } from './host';
 import { frameRunner } from './realtime';
 
-const mocks = vi.hoisted(() => ({ font: vi.fn(), input: vi.fn(), disposeInput: vi.fn() }));
+const mocks = vi.hoisted(() => ({ font: vi.fn(), input: vi.fn(), disposeInput: vi.fn(), disposeDisplay: vi.fn() }));
 vi.mock('./fonts', () => ({ loadUiFont: mocks.font }));
 vi.mock('./input', () => ({ Input: class {
   constructor() { mocks.input(); }
@@ -12,6 +12,8 @@ vi.mock('./input', () => ({ Input: class {
 vi.mock('./panel', () => ({ Panel: class { sync() {} } }));
 vi.mock('./screen', () => ({ Screen: class {} }));
 vi.mock('./storage', () => ({ Store: class {} }));
+vi.mock('./display', () => ({ puzzleDisplay: () => mocks.disposeDisplay }));
+vi.mock('./artwork', () => ({ refreshArtworkIcons() {} }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -57,6 +59,7 @@ describe('puzzle startup', () => {
     finish({ frame() {}, dispose });
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(dispose).toHaveBeenCalledOnce();
+    expect(mocks.disposeDisplay).toHaveBeenCalledOnce();
     expect(frameRunner()).toBeNull();
     expect(requestAnimationFrame).not.toHaveBeenCalled();
   });
@@ -64,11 +67,13 @@ describe('puzzle startup', () => {
   it('releases input after setup fails and lets the next attempt run', async () => {
     await expect(runPuzzle(canvas, new EventTarget() as HTMLElement, 'test', meta, () => { throw new Error('bad setup'); })).rejects.toThrow('bad setup');
     expect(mocks.disposeInput).toHaveBeenCalledOnce();
+    expect(mocks.disposeDisplay).toHaveBeenCalledOnce();
     const stop = vi.fn();
     const running = await runPuzzle(canvas, new EventTarget() as HTMLElement, 'test', meta, () => ({ frame() {}, dispose: stop }));
     expect(frameRunner()).not.toBeNull();
     running.stop();
     expect(frameRunner()).toBeNull();
     expect(stop).toHaveBeenCalledOnce();
+    expect(mocks.disposeDisplay).toHaveBeenCalledTimes(2);
   });
 });

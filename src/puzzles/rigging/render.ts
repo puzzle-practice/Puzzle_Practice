@@ -35,16 +35,16 @@ function spliceBand(images: RiggingImages, type: number, primary: number, second
   const colours = pieceColours(images), rope = [196, 170, 120];
   const p = primary >= 0 && primary < 8 ? colours[primary] : rope, s = secondary >= 0 && secondary < 8 ? colours[secondary] : rope;
   const c = artworkCanvas(PIECE, PIECE, g => {
-  drawImage(g, images.get('splices'), (type - 12) * PIECE, 0, PIECE, PIECE, 0, 0, PIECE, PIECE);
-  const data = g.getImageData(0, 0, PIECE * artworkScale(), PIECE * artworkScale()), d = data.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const r = d[i], gr = d[i + 1], b = d[i + 2];
-    const target = r > gr + 30 && r > b + 30 ? p : gr > r + 30 && gr > b + 30 ? s : null;
-    if (!target) continue;
-    const light = Math.max(r, gr) / 200;
-    d[i] = Math.min(255, target[0] * light); d[i + 1] = Math.min(255, target[1] * light); d[i + 2] = Math.min(255, target[2] * light);
-  }
-  g.putImageData(data, 0, 0);
+    drawImage(g, images.get('splices'), (type - 12) * PIECE, 0, PIECE, PIECE, 0, 0, PIECE, PIECE);
+    const data = g.getImageData(0, 0, PIECE * artworkScale(), PIECE * artworkScale()), d = data.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], gr = d[i + 1], b = d[i + 2];
+      const target = r > gr + 30 && r > b + 30 ? p : gr > r + 30 && gr > b + 30 ? s : null;
+      if (!target) continue;
+      const light = Math.max(r, gr) / 200;
+      d[i] = Math.min(255, target[0] * light); d[i + 1] = Math.min(255, target[1] * light); d[i + 2] = Math.min(255, target[2] * light);
+    }
+    g.putImageData(data, 0, 0);
   });
   tinted.set(id, c);
   return c;

@@ -7,15 +7,16 @@ const surfaces = new WeakMap<object, Surface>();
 let revision = 0;
 let loadEpoch = 0;
 let enabled = upscaledPieces();
-subscribeDisplay(() => {
+export function refreshArtworkPreference(): void {
   if (enabled === upscaledPieces()) return;
   enabled = upscaledPieces();
   revision++;
   loadEpoch++;
-});
+}
+subscribeDisplay(refreshArtworkPreference);
 
 export const artworkRevision = (): number => revision;
-export const artworkScale = (): 1 | 2 => upscaledPieces() ? 2 : 1;
+export const artworkScale = (): 1 | 2 => enabled ? 2 : 1;
 export function artworkSize(image: { width: number; height: number }): [number, number] {
   const surface = surfaces.get(image);
   return surface ? [surface.width, surface.height] : [image.width, image.height];
@@ -32,7 +33,7 @@ function source(image: CanvasImageSource): [CanvasImageSource, number, number, n
     return [image, surface.scale, surface.width, surface.height];
   }
   const entry = sources.get(image);
-  if (entry && upscaledPieces()) {
+  if (entry && enabled) {
     if (entry.image) return [entry.image, 2, entry.original.width, entry.original.height];
     if (!entry.pending && entry.failed !== loadEpoch) {
       const attempt = loadEpoch;
@@ -78,6 +79,8 @@ function refreshSurface(canvas: HTMLCanvasElement, surface: Surface): void {
 /** Repaintable sprite/icon caches retain logical dimensions and rebuild as optional art arrives. */
 export function paintArtwork(canvas: HTMLCanvasElement, width: number, height: number,
   paint: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  width = Math.max(1, Math.floor(width));
+  height = Math.max(1, Math.floor(height));
   const surface: Surface = { width, height, scale: 1, revision: -1, paint };
   surfaces.set(canvas, surface);
   canvas.style.width = `${width}px`;
@@ -85,7 +88,6 @@ export function paintArtwork(canvas: HTMLCanvasElement, width: number, height: n
   refreshSurface(canvas, surface);
   return canvas;
 }
-
 export function artworkCanvas(width: number, height: number, paint: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
   return paintArtwork(document.createElement('canvas'), width, height, paint);
 }
@@ -95,13 +97,5 @@ export function refreshArtworkIcons(root: HTMLElement): void {
   for (const canvas of root.querySelectorAll('canvas')) {
     const surface = surfaces.get(canvas);
     if (surface) refreshSurface(canvas, surface);
-  }
-}
-
-export class ArtworkCache<K, V> extends Map<K, V> {
-  private revision = artworkRevision();
-  override get(key: K): V | undefined {
-    if (this.revision !== artworkRevision()) { this.clear(); this.revision = artworkRevision(); }
-    return super.get(key);
   }
 }

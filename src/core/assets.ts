@@ -2,8 +2,9 @@
 //   import.meta.glob('./media/*.png', { eager: true, query: '?url', import: 'default' })
 // and gets back its images keyed by file name without the extension.
 
-export type UrlGlob = Record<string, string>;
 import { registerUpscaled } from './artwork';
+
+export type UrlGlob = Record<string, string>;
 
 export function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');

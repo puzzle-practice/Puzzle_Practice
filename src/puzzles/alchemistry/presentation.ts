@@ -43,24 +43,24 @@ export class Art {
     const cached = this.drainCache.get(key);
     if (cached) return cached;
     const canvas = artworkCanvas(46, 43, c => {
-    if (frame === 0) this.tube(c, piece, tube);
-    else {
-      this.tube(c, piece, tube, 0);
-      if (frame !== 3) {
-        const liquid = artworkCanvas(46, 43, l => {
-        this.tube(l, piece, tube);
-        // Liquid retreats from the connected inlets, followed by the central blob.
-        const mask = artworkCanvas(46, 43, m => {
-        if (frame === 2) drawImage(m, this.images.get('blob'), 0, 0);
-        for (let direction = 0; direction < 6; direction++) if (node.incoming[direction]) {
-          drawImage(m, this.images.get('nubs'), direction * 46, 0, 46, 43, 0, 0, 46, 43);
+      if (frame === 0) this.tube(c, piece, tube);
+      else {
+        this.tube(c, piece, tube, 0);
+        if (frame !== 3) {
+          const liquid = artworkCanvas(46, 43, l => {
+            this.tube(l, piece, tube);
+            // Liquid retreats from the connected inlets, followed by the central blob.
+            const mask = artworkCanvas(46, 43, m => {
+              if (frame === 2) drawImage(m, this.images.get('blob'), 0, 0);
+              for (let direction = 0; direction < 6; direction++) if (node.incoming[direction]) {
+                drawImage(m, this.images.get('nubs'), direction * 46, 0, 46, 43, 0, 0, 46, 43);
+              }
+            });
+            l.globalCompositeOperation = 'destination-out'; drawImage(l, mask, 0, 0);
+          });
+          drawImage(c, liquid, 0, 0);
         }
-        });
-        l.globalCompositeOperation = 'destination-out'; drawImage(l, mask, 0, 0);
-        });
-        drawImage(c, liquid, 0, 0);
       }
-    }
     });
     this.drainCache.set(key, canvas);
     return canvas;
@@ -74,14 +74,14 @@ export class Art {
     }
     if (drains.length) {
       const copy = artworkCanvas(46, 43, c => {
-      for (const tube of [1, 0]) {
-        const drain = drains.find(d => d.node.tube === tube && now >= d.start);
-        if (!drain) { this.tube(c, piece, tube); continue; }
-        const t = Math.min(3, (now - drain.start) / 20), frame = Math.floor(t), blend = t - frame;
-        c.globalAlpha = 1 - blend; drawImage(c, this.drainFrame(piece, tube, drain.node, frame), 0, 0);
-        if (blend) { c.globalAlpha = blend; drawImage(c, this.drainFrame(piece, tube, drain.node, frame + 1), 0, 0); }
-        c.globalAlpha = 1;
-      }
+        for (const tube of [1, 0]) {
+          const drain = drains.find(d => d.node.tube === tube && now >= d.start);
+          if (!drain) { this.tube(c, piece, tube); continue; }
+          const t = Math.min(3, (now - drain.start) / 20), frame = Math.floor(t), blend = t - frame;
+          c.globalAlpha = 1 - blend; drawImage(c, this.drainFrame(piece, tube, drain.node, frame), 0, 0);
+          if (blend) { c.globalAlpha = blend; drawImage(c, this.drainFrame(piece, tube, drain.node, frame + 1), 0, 0); }
+          c.globalAlpha = 1;
+        }
       });
       canvas = copy;
     }
@@ -90,8 +90,8 @@ export class Art {
     drawImage(ctx, canvas, -23, -21.5); ctx.restore();
     if (quicksilver > 0) {
       const white = artworkCanvas(46, 43, c => {
-      for (const tube of [1, 0]) if (colorOf(piece, tube) === 9) this.tube(c, piece, tube);
-      c.globalCompositeOperation = 'source-in'; c.fillStyle = '#fff'; c.fillRect(0, 0, 46, 43);
+        for (const tube of [1, 0]) if (colorOf(piece, tube) === 9) this.tube(c, piece, tube);
+        c.globalCompositeOperation = 'source-in'; c.fillStyle = '#fff'; c.fillRect(0, 0, 46, 43);
       });
       ctx.save(); ctx.globalAlpha = .65 * quicksilver; drawImage(ctx, white, Math.round(x), Math.round(y)); ctx.restore();
     }

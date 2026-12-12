@@ -234,19 +234,19 @@ const emptyTally = (): Tally => ({ moves: 0, points: 0, bestMove: 0, coins: 0, g
 /** A copy of the purple hands tinted to a skin tone, keeping their shading. */
 function tint(img: HTMLImageElement): HTMLCanvasElement {
   return artworkCanvas(img.width, img.height, c => {
-  drawImage(c, img, 0, 0);
-  const data = c.getImageData(0, 0, img.width * artworkScale(), img.height * artworkScale());
-  const d = data.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const r = d[i];
-    const g = d[i + 1];
-    const b = d[i + 2];
-    // The parts to tint are purple: red and blue well above green.
-    if (Math.min(r, b) - g < 40) continue;
-    const v = Math.max(r, b) / 255;
-    for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, Math.round(SKIN[k] * v * 1.1));
-  }
-  c.putImageData(data, 0, 0);
+    drawImage(c, img, 0, 0);
+    const data = c.getImageData(0, 0, img.width * artworkScale(), img.height * artworkScale());
+    const d = data.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+      // The parts to tint are purple: red and blue well above green.
+      if (Math.min(r, b) - g < 40) continue;
+      const v = Math.max(r, b) / 255;
+      for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, Math.round(SKIN[k] * v * 1.1));
+    }
+    c.putImageData(data, 0, 0);
   });
 }
 
