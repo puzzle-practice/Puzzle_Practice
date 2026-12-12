@@ -21,7 +21,7 @@ export class MoonField {
   readonly active: Moon[] = [];
   private nextId = 1;
   private clearingMoves = 0;
-  private spawnAfter = 2;
+  private spawnAfter = 4;
   private cleared = false;
   firing = false;
   /** Freeplay places its own moons, so none come up on their own. */
@@ -39,8 +39,16 @@ export class MoonField {
   /** How long the moon's animations take: 1, or 0.75 for Den (Exp)'s faster moons. */
   pace = 1;
 
-  /** Engine callers and native parity fixtures retain the game's two-moon limit. */
-  constructor(readonly maxMoons = 2) {}
+  constructor(readonly maxMoons = 1, private readonly legacySpawning = false) {}
+
+  initialize(board: ForageBoard): void {
+    this.clearingMoves = 0;
+    this.spawnAfter = this.nextSpawnAfter(board);
+  }
+
+  private nextSpawnAfter(board: ForageBoard): number {
+    return this.legacySpawning ? 2 + board.rng.nextInt(2) : 4 + board.rng.nextInt(3);
+  }
 
   snapshot(): Moon[] { return this.active.map((moon) => ({ ...moon })); }
 
@@ -84,8 +92,7 @@ export class MoonField {
     const [x, y] = positions[board.rng.nextInt(positions.length)];
     const moon = { id: this.nextId++, x, y, phase: 4, charge: 0 };
     this.active.push(moon);
-    this.clearingMoves = 0;
-    this.spawnAfter = 2 + board.rng.nextInt(2);
+    this.initialize(board);
     return moon;
   }
 
@@ -160,11 +167,14 @@ export class WerewolfForageBoard extends ForageBoard {
   readonly moons: MoonField;
 
   /** Freeplay's board starts without a moon, and none come up: they're painted on. */
-  constructor(seed: number | bigint, difficulty = 8, spawning = true, maxMoons = 2) {
+  constructor(seed: number | bigint, difficulty = 8, spawning = true, maxMoons = 1, legacySpawning = false) {
     super(seed, difficulty);
-    this.moons = new MoonField(maxMoons);
+    this.moons = new MoonField(maxMoons, legacySpawning);
     this.moons.spawning = spawning;
-    if (spawning) this.moons.spawn(this);
+    if (spawning) {
+      if (legacySpawning) this.moons.spawn(this);
+      else this.moons.initialize(this);
+    }
   }
 
   override noteCleared(x: number, y: number): void { this.moons.noteCleared(x, y); }

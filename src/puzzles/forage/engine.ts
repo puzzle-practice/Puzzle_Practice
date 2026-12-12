@@ -186,11 +186,12 @@ export class Forage {
     readonly werewolf = moonsEnabled,
     /** Freeplay: moons only where they're painted, none coming up on their own. */
     paintedMoons = false,
-    /** Practice limit; older replay and parity callers retain two moons. */
-    maxMoons = 2,
+    /** Practice limit; older replays pass their original limit. */
+    maxMoons = 1,
+    legacyMoonSpawning = false,
   ) {
     this.board = paintedMoons ? new WerewolfForageBoard(seed, difficulty, false)
-      : moonsEnabled ? new WerewolfForageBoard(seed, difficulty, true, maxMoons) : new ForageBoard(seed, difficulty);
+      : moonsEnabled ? new WerewolfForageBoard(seed, difficulty, true, maxMoons, legacyMoonSpawning) : new ForageBoard(seed, difficulty);
   }
 
   get moons() { return this.board instanceof WerewolfForageBoard ? this.board.moons : null; }
