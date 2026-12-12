@@ -1,7 +1,7 @@
 import { Store } from './storage';
 
 export const PUZZLE_SIZES = [
-  { value: 'current', label: 'Default' },
+  { value: 'current', label: 'Original size' },
   { value: 'fit', label: 'Fit window' },
   { value: '1', label: '100%' },
   { value: '1.25', label: '125%' },
@@ -14,7 +14,7 @@ const preferences = new Store('global');
 const listeners = new Set<() => void>();
 
 export function puzzleSize(value: unknown): PuzzleSize {
-  return PUZZLE_SIZES.find(option => option.value === value)?.value ?? 'current';
+  return PUZZLE_SIZES.find(option => option.value === value)?.value ?? 'fit';
 }
 
 /** Carry the local SF trial's choices over once, without replacing global choices. */
@@ -32,8 +32,8 @@ export function migrateDisplayPreferences(): void {
   if (changed) listeners.forEach(listener => listener());
 }
 
-export const upscaledPieces = (): boolean => preferences.get<unknown>('upscaledPieces', false) === true;
-export const getPuzzleSize = (): PuzzleSize => puzzleSize(preferences.get<unknown>('puzzleSize', 'current'));
+export const upscaledPieces = (): boolean => preferences.get<unknown>('upscaledPieces', true) === true;
+export const getPuzzleSize = (): PuzzleSize => puzzleSize(preferences.get<unknown>('puzzleSize', 'fit'));
 
 export function setUpscaledPieces(on: boolean): void {
   preferences.set('upscaledPieces', on);

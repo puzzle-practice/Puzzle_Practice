@@ -9,6 +9,27 @@ beforeEach(() => {
 });
 
 describe('global display preferences', () => {
+  it('starts with upscaled artwork fitted to the window when no choice has been saved', () => {
+    migrateDisplayPreferences();
+    expect(upscaledPieces()).toBe(true);
+    expect(getPuzzleSize()).toBe('fit');
+  });
+
+  it('preserves explicit original-art and original-size choices after reopening settings', () => {
+    setUpscaledPieces(false); setPuzzleSize('current');
+    migrateDisplayPreferences();
+    expect(upscaledPieces()).toBe(false);
+    expect(getPuzzleSize()).toBe('current');
+  });
+
+  it('preserves original-art and original-size choices from the earlier SF trial', () => {
+    const sf = new Store('swordfight');
+    sf.set('upscaledPieces', false); sf.set('puzzleSize', 'current');
+    migrateDisplayPreferences();
+    expect(upscaledPieces()).toBe(false);
+    expect(getPuzzleSize()).toBe('current');
+  });
+
   it('migrates trial choices once and preserves later global choices', () => {
     const sf = new Store('swordfight');
     sf.set('upscaledPieces', true); sf.set('puzzleSize', '1.5');

@@ -1,6 +1,6 @@
 # Global upscaled artwork and puzzle size
 
-Local trial, 12 December 2026. Open `http://127.0.0.1:5190/#/swordfight` and use **Settings → Global → Display**. **Upscaled pieces** and **Puzzle size** apply across every puzzle. Both persist, and changes preserve the active game or replay. Earlier SF trial preferences migrate once without overwriting a global choice. Nothing has been deployed.
+Open the local build at `http://127.0.0.1:5190/#/swordfight` and use **Settings → Global → Display**. **Upscaled pieces** and **Puzzle size** apply across every puzzle. New players start with upscaled artwork and **Fit window**. Saved choices persist, including original artwork and original size, and changes preserve the active game or replay. Earlier SF trial preferences migrate once without overwriting a global choice.
 
 Restart this checkout with `npm run dev -- --host 127.0.0.1 --port 5190 --strictPort`.
 
@@ -54,16 +54,17 @@ For a new puzzle, pass the optional glob as the second argument to `Images.load`
 
 ## Size and density
 
-Puzzle size offers Default, Fit window, 100%, 125%, 150% and 200%. For a 450×600 puzzle, 150% is 675×900 and 200% is 900×1200 CSS pixels. Explicit sizes shrink to available width and can scroll vertically. Fit window limits height to viewport height minus 120px, capped at 200%. Controls move below the puzzle on narrow screens.
+Puzzle size offers Original size, Fit window, 100%, 125%, 150% and 200%. For a 450×600 puzzle, 150% is 675×900 and 200% is 900×1200 CSS pixels. Explicit sizes shrink to available width and can scroll vertically. Fit window limits height to viewport height minus 120px, capped at 200%. Controls move below the puzzle on narrow screens.
 
 Larger artwork helps according to displayed puzzle scale and pixel density. A useful estimate is `(displayed width / native width) × devicePixelRatio`. Above 1, the 2× source has room to show more detail; above 2, it must itself be enlarged. Browser page zoom is already reflected in the pixel ratio. See [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/devicePixelRatio). Keep a manual preference rather than inferring quality solely from screen width.
 
 ## Verification
 
-- Full suite: 2,404 tests passed across 126 files with `npm test -- --maxWorkers=4` including image-failure fallback and retry. Limiting workers avoids cold-import timeouts when every puzzle's asset module loads simultaneously.
+- Full suite: 2,407 tests passed across 126 files with `npm test -- --maxWorkers=4` including image-failure fallback and retry. Limiting workers avoids cold-import timeouts when every puzzle's asset module loads simultaneously.
 - Production build and typecheck passed.
 - Browser checks covered every puzzle with both artwork modes and all six sizes at 390×844, 1366×768 and 1920×1080: 612 combinations. No horizontal overflow, page errors or invalid upscaled source rectangles; Fit window respected its height limit and every main context retained the expected transform.
+- Fresh defaults were checked on all 17 pages: upscaled artwork and Fit window were selected, while explicit original-art/original-size choices survived reload and navigation.
 - Earlier SF checks covered pixel densities 1, 2 and 3 and real mouse painting at an enlarged size. Global choices were checked across navigation, and image failure/retry preserved the active SF match.
 - Every optional asset was checked for matching 2× dimensions. Local screenshots and machine-readable results are in the untracked `local-checks` folder.
 
-These checks do not establish sustained low-end mobile performance or subjective readability during fast play. The option remains opt-in. Full MP4 export with the higher-resolution backing store has not been separately verified.
+These checks do not establish sustained low-end mobile performance or subjective readability during fast play. Players can switch back to original artwork or choose a different puzzle size. Full MP4 export with the higher-resolution backing store has not been separately verified.
