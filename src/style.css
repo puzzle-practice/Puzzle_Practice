@@ -155,6 +155,19 @@ a {
   min-width: 0;
 }
 
+.sf-puzzle .play { grid-template-columns: minmax(0, 450px) minmax(260px, 320px); }
+#app.sf-display { max-width: var(--sf-page-width); }
+.sf-display .play {
+  grid-template-columns: minmax(0, var(--sf-puzzle-width)) minmax(260px, 320px);
+}
+.sf-display .stage { width: 100%; max-width: none; }
+
+@media (max-width: 760px) {
+  .sf-puzzle .play { grid-template-columns: minmax(0, 1fr); }
+  .sf-display .play { grid-template-columns: minmax(0, 1fr); }
+  .sf-display .stage { max-width: var(--sf-puzzle-width); }
+}
+
 .game {
   display: block;
   width: 100%;

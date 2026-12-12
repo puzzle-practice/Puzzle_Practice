@@ -33,8 +33,11 @@ import { type GameStyle, gameSkillStyle, type NpcStyle, skillStyle } from './npc
 import { drawFace, FACE } from './faces';
 import { Match, type MatchSettings, type NpcSettings } from './match';
 import { PLAIN_SWORDS, SWORD_COLOURS, SWORD_NAMES, isHorizontal } from './strikes';
+import { PieceArt } from './piece-art';
+import { puzzleSize, PUZZLE_SIZES, sfDisplay } from './display';
 
 const imageUrls = import.meta.glob<string>('./media/*.png', { eager: true, query: '?url', import: 'default' });
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
 const swordIconUrls = import.meta.glob<string>('./media/swords/*.png', { eager: true, query: '?url', import: 'default' });
 const faceUrls = import.meta.glob<string>('./media/faces/*.png', { eager: true, query: '?url', import: 'default' });
 const soundUrls = import.meta.glob<string>('./sounds/*.ogg', { eager: true, query: '?url', import: 'default' });
@@ -242,6 +245,13 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const { ticks, setReplayTime } = pause;
   const [images, icons, faceImages] = await Promise.all([Images.load(imageUrls), Images.load(swordIconUrls), Images.load(faceUrls), loadGameFont()]);
   const img = (name: string) => images.get(name);
+  const art = new PieceArt(images);
+  let size = puzzleSize(store.get<unknown>('puzzleSize', 'current'));
+  const display = sfDisplay(screen, size);
+  let upscaled = store.get<unknown>('upscaledPieces', false) === true;
+  let artLoad: Promise<Images> | null = null;
+  let displayNote = '';
+  let disposed = false;
   let replays!: ReplayRecorder;
   const sounds = new SoundBank(soundUrls, () => replays?.isSeeking ?? false);
   const soundPick = new Random();
@@ -583,7 +593,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const tile = tileOf(p);
     if (!tile) return;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(img(tile[0]), tile[1] * COL_PX, 0, COL_PX, ROW_PX, Math.trunc(x), Math.trunc(y), COL_PX, ROW_PX);
+    art.draw(ctx, tile, Math.trunc(x), Math.trunc(y));
     ctx.globalAlpha = 1;
   }
 
@@ -593,18 +603,20 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     let canvas = glowCache.get(p);
     if (canvas) return canvas;
     canvas = document.createElement('canvas');
-    canvas.width = COL_PX + 2;
-    canvas.height = ROW_PX + 2;
+    canvas.width = (COL_PX + 2) * art.scale;
+    canvas.height = (ROW_PX + 2) * art.scale;
     const c = canvas.getContext('2d')!;
+    c.scale(art.scale, art.scale);
+    c.imageSmoothingEnabled = false;
     const tile = tileOf(p)!;
     for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2], [0, 0], [2, 2], [0, 2], [2, 0]]) {
-      c.drawImage(img(tile[0]), tile[1] * COL_PX, 0, COL_PX, ROW_PX, dx, dy, COL_PX, ROW_PX);
+      art.draw(c, tile, dx, dy);
     }
     c.globalCompositeOperation = 'source-in';
     c.fillStyle = 'rgba(255,255,255,0.5)';
-    c.fillRect(0, 0, canvas.width, canvas.height);
+    c.fillRect(0, 0, COL_PX + 2, ROW_PX + 2);
     c.globalCompositeOperation = 'source-over';
-    c.drawImage(img(tile[0]), tile[1] * COL_PX, 0, COL_PX, ROW_PX, 1, 1, COL_PX, ROW_PX);
+    art.draw(c, tile, 1, 1);
     glowCache.set(p, canvas);
     return canvas;
   }
@@ -615,7 +627,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const offset = p.bounceAt ? 1 : f.progress(now) * ROW_PX;
     const [sc, sr] = secondOf(p);
     drawPiece(p.pieces[1], sc * COL_PX, sr * ROW_PX + offset);
-    ctx.drawImage(glowing(p.pieces[0]), p.col * COL_PX - 1, p.row * ROW_PX + offset - 1);
+    ctx.drawImage(glowing(p.pieces[0]), p.col * COL_PX - 1, p.row * ROW_PX + offset - 1, COL_PX + 2, ROW_PX + 2);
   }
 
   function drawBoard(f: Fighter, now: number): void {
@@ -667,7 +679,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         const qy = Math.floor(i / 2) * (ROW_PX / 2);
         const x = b.x * COL_PX + qx + vx * t;
         const y = b.y * ROW_PX + qy + vy * t + 0.000522 * t * t / 2;
-        ctx.drawImage(img(tile[0]), tile[1] * COL_PX + qx, qy, COL_PX / 2, ROW_PX / 2, Math.trunc(x), Math.trunc(y), COL_PX / 2, ROW_PX / 2);
+        art.draw(ctx, tile, Math.trunc(x), Math.trunc(y), COL_PX, ROW_PX, [qx, qy, COL_PX / 2, ROW_PX / 2]);
       }
       ctx.globalAlpha = 1;
     }
@@ -797,7 +809,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       for (let r = 0; r < H; r++) {
         for (let c = 0; c < W; c++) {
           const tile = tileOf(f.board.get(c, r), true);
-          if (tile) ctx.drawImage(img(tile[0]), tile[1] * MINI, 0, MINI, MINI, bx + 2 + c * MINI, by + 2 + r * MINI, MINI, MINI);
+          if (tile) art.draw(ctx, tile, bx + 2 + c * MINI, by + 2 + r * MINI, MINI, MINI);
         }
       }
     }
@@ -983,6 +995,14 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
   const clockNow = () => (match?.endedAt ? match.endedAt : running ? ticks() : ticks());
   panel.clock(() => ({ label: 'Time', ms: match ? clockNow() - startedAt : 0 }));
+  const displayGroup = panel.controlSettings.group('SF display');
+  displayGroup.toggle('Upscaled pieces', () => upscaled, on => { void setUpscaled(on); }, { keepsSession: true });
+  displayGroup.select('Puzzle size', PUZZLE_SIZES, () => size, value => {
+    size = value;
+    store.set('puzzleSize', size);
+    display.setSize(size);
+  });
+  displayGroup.note(() => displayNote);
   panel.controls(PUZZLE, KEYS);
 
   const session = panel.session();
@@ -1066,16 +1086,26 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   }, { disabled: editOff, title: 'Deal random pieces into the bottom rows, let them settle, and copy the board' });
   const palette = document.createElement('div');
   palette.className = 'piece-palette';
+  const paletteIcons: Array<() => void> = [];
   PAINTS.forEach((paint, i) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'panel-button';
     const icon = document.createElement('canvas');
-    icon.width = COL_PX;
-    icon.height = ROW_PX;
     icon.setAttribute('aria-hidden', 'true');
     const tile = paint.piece === EMPTY ? null : tileOf(paint.piece);
-    if (tile) icon.getContext('2d')!.drawImage(img(tile[0]), tile[1] * COL_PX, 0, COL_PX, ROW_PX, 0, 0, COL_PX, ROW_PX);
+    const paintIcon = () => {
+      icon.width = COL_PX * art.scale;
+      icon.height = ROW_PX * art.scale;
+      icon.style.width = `${COL_PX}px`;
+      icon.style.height = `${ROW_PX}px`;
+      const c = icon.getContext('2d')!;
+      c.scale(art.scale, art.scale);
+      c.imageSmoothingEnabled = false;
+      if (tile) art.draw(c, tile, 0, 0);
+    };
+    paletteIcons.push(paintIcon);
+    paintIcon();
     button.append(icon, document.createTextNode(`${(i + 1) % 10} · ${paint.name}`));
     button.addEventListener('click', () => { recordCreate(`palette:${paletteIndex === i ? 'none' : i}`); panel.used(); });
     panel.addSync(() => {
@@ -1085,6 +1115,33 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     palette.append(button);
   });
   boardGroup.append(palette);
+  function refreshArt(): void {
+    art.enabled = upscaled && !!art.upscaled;
+    display.setUpscaled(art.enabled);
+    glowCache.clear();
+    paletteIcons.forEach(paintIcon => paintIcon());
+  }
+  async function setUpscaled(on: boolean): Promise<void> {
+    upscaled = on;
+    store.set('upscaledPieces', on);
+    displayNote = '';
+    refreshArt();
+    if (!on || art.upscaled) return;
+    displayNote = 'Loading upscaled pieces…';
+    try {
+      art.upscaled = await (artLoad ??= Images.load(upscaledUrls));
+      if (disposed) return;
+      displayNote = '';
+      refreshArt();
+    } catch {
+      artLoad = null;
+      if (disposed || !upscaled) return;
+      upscaled = false;
+      store.set('upscaledPieces', false);
+      displayNote = 'Upscaled pieces could not load. Try again.';
+      refreshArt();
+    }
+  }
   boardGroup.select('Paint as', [
     { value: 'piece', label: 'Pieces' },
     { value: 'damage', label: 'Strike damage, 2 pairs to go' },
@@ -1274,5 +1331,6 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
   // Opening a replay file ends a game in progress, as its Stop button would.
   replays.setStopLive(() => { if (running) stop(); });
-  return { frame, dispose: () => { replays.dispose(); sounds.dispose(); } };
+  if (upscaled) void setUpscaled(true);
+  return { frame, dispose: () => { disposed = true; display.dispose(); replays.dispose(); sounds.dispose(); } };
 }) satisfies PuzzleFactory;

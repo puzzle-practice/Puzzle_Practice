@@ -23,6 +23,7 @@ export interface BlitOptions {
 
 export class Screen {
   readonly ctx: CanvasRenderingContext2D;
+  private resolution = 1;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -32,6 +33,16 @@ export class Screen {
     canvas.width = width;
     canvas.height = height;
     this.ctx = canvas.getContext('2d')!;
+    this.ctx.imageSmoothingEnabled = false;
+  }
+
+  /** Change the backing resolution while keeping drawing and input in logical pixels. */
+  setResolution(scale: 1 | 2): void {
+    if (this.resolution === scale) return;
+    this.resolution = scale;
+    this.canvas.width = this.width * scale;
+    this.canvas.height = this.height * scale;
+    this.ctx.setTransform(scale, 0, 0, scale, 0, 0);
     this.ctx.imageSmoothingEnabled = false;
   }
 
