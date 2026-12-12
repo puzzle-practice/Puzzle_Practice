@@ -18,6 +18,7 @@ import { END_HOLD_MS } from '../core/end-hold';
 import { playableSettings } from './navigation/game';
 import { SailingGame } from './sailing/game';
 import { PatchingBoard, movable as patchingMovable } from './patching/logic';
+import { WeaveBoard } from './weaving/logic';
 import { CELL as CARP_CELL, COLS as CARP_COLS, Game as CarpentryGame, ROWS as CARP_ROWS, VIEW_X as CARP_X, VIEW_Y as CARP_Y } from './vampire-carp/game';
 import { AIM_HISTORY, AIM_LANDING_MS, AIM_MS, AimTrainer } from './rumble/aim';
 import { Match as RumbleMatch } from './rumble/match';
@@ -538,6 +539,50 @@ describe('Patching sessions', () => {
 });
 
 describe('Weaving session replay', () => {
+  it('projects an early bolt finish to its group target and preserves raw points and replay results', async () => {
+    vi.stubGlobal('crypto', { subtle: crypto.subtle, randomUUID: crypto.randomUUID.bind(crypto), getRandomValues: (array: Uint32Array) => { array[0] = 42; return array; } });
+    const store = new Store('weaving');
+    store.set('difficulty', 1); // Ten groups per bolt; reference seed 42 clears one group after two moves.
+    store.addHistory('difficulty:1', { score: 7, moves: 3 }); // Older group-count history remains intact.
+    const { panel, buttons, stats, results } = panelHarness();
+    let now = 0;
+    const input = { mouse: [-1, -1] };
+    const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./weaving/index')).default;
+    const instance = await factory({ screen, input, panel, store, ticks: () => now,
+      setReplayTime: (time: number | null) => { if (time !== null) now = time; } } as unknown as PuzzleContext);
+    buttons.get('Play::Start')!();
+    const board = new WeaveBoard(1, 42);
+    for (let move = 0; move < 2; move++) {
+      now += 2000;
+      input.mouse = [55 + 5 * 34 + (10 - board.maxOffset) * 34 / 2, 250];
+      instance.frame([{ type: 'keydown', key: 'space' }]);
+      now += 20; instance.frame([{ type: 'keyup', key: 'space' }]);
+      board.batten(5);
+      for (let frame = 0; frame < 300; frame++) { now += 20; instance.frame([]); }
+    }
+    expect(stats().flat()).toContainEqual(['Score', '4.00']);
+    buttons.get('Play::Start')!();
+    const result = results()[0];
+    expect(result).toMatchObject({ title: 'Stopped', rows: expect.arrayContaining([
+      ['Score', '40.00'], ['Points', '4.00'], ['Groups cleared', '1'], ['Shuttles placed', '2'],
+    ]) });
+    expect(store.history('difficulty:1:scoring:2')).toHaveLength(1);
+    expect(store.history('difficulty:1:scoring:2')[0]).toMatchObject({ score: 40, points: 4, groups: 1 });
+    expect(store.history('difficulty:1')[0].score).toBe(7);
+    await replayWrites.idle();
+    const [tape] = await listReplayFiles('weaving');
+    const recorder = captured.recorders[0];
+    const saved = JSON.parse(exportAll()).data;
+    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await recorder.playAt(tape.at, tape.runId)).toBe(true);
+    perf.mockReturnValue(tape.duration); instance.frame([]);
+    expect(recorder.divergedAt).toBeNull();
+    expect(results()[0]).toEqual(result);
+    expect(JSON.parse(exportAll()).data).toEqual(saved);
+    instance.dispose?.();
+  });
+
   it('preserves holds, hover, paused time and results without changing history during playback', async () => {
     const store = new Store('weaving');
     store.set('difficulty',5);
@@ -566,7 +611,7 @@ describe('Weaving session replay', () => {
     await replayWrites.idle();
     const expected = results();
     expect(expected[0]).toMatchObject({ title: 'Stopped', rows: expect.arrayContaining([['Shuttles placed','1']]) });
-    expect(store.history('difficulty:5')).toHaveLength(1);
+    expect(store.history('difficulty:5:scoring:2')).toHaveLength(1);
     const saved = JSON.parse(exportAll()).data;
     const tape = (await listReplayFiles('weaving'))[0];
     const recorder = captured.recorders[0];
@@ -892,7 +937,7 @@ describe('Carpentry pickup input', () => {
     step([pos[0] + CARP_CELL, pos[1]], [{ type: 'mouseup', button: 1, pos }]);
     expect(game.held).not.toBeNull();
     const tape = recorder.finish('Pickup regression')!;
-    expect(tape.simulatorVersion).toBe(6);
+    expect(tape.simulatorVersion).toBe(7);
     buttons.get('Play::Start')!(); // Stop the live session before playback.
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
     expect(await recorder.playAt(tape.at, tape.runId)).toBe(true);
@@ -1004,10 +1049,12 @@ describe('Shipwrightery sessions and replays', () => {
     expect(results()[0]).toBeNull();
     now = 6400 + END_HOLD_MS; instance.frame([]);
     const result = results()[0] as { rows: string[][] };
-    expect(result.rows).toContainEqual(['Points', '18']);
+    // The tutorial ended after three patterns: 18 / 3 × 20 = 120.
+    expect(result.rows).toContainEqual(['Points', '120.00']);
     expect(result.rows).toContainEqual(['Best combo', '3']);
     expect(result.rows).toContainEqual(['Swaps', '1']);
     expect(store.history('difficulty:0')).toHaveLength(1);
+    expect(store.history('difficulty:0')[0]).toMatchObject({ score: 120, points: 18, patterns: 3 });
     const data = JSON.parse(exportAll()).data;
     await replayWrites.idle();
     const [replay] = await listReplayFiles('shipwrightery');
@@ -2822,7 +2869,7 @@ describe('Navigation sessions and replay', () => {
     expect(buttonStates.get('Play::Pause')!.label!()).toBe('Pause');
     expect(buttonStates.get('Play::Start')!.label!()).toBe('Stop');
     expect(results()[0]).toBeNull();
-    expect(stats()[0]).toContainEqual(['Points', '0']);
+    expect(stats()[0]).toContainEqual(mode === 'normal' ? ['Points / move', '0.00'] : ['Points', '0']);
     expect(store.get('settings', null)).toEqual(settings);
     const history = store.history(settingsKey(settings));
     // Normal saves the dismissed board; WW carries on with the run and saves it when it ends.
@@ -2845,7 +2892,7 @@ describe('Navigation sessions and replay', () => {
     const replays = await listReplayFiles('navigation');
     expect(replays).toHaveLength(saved + 1);
     expect(new Set(replays.map(replay => replay.runId)).size).toBe(saved + 1);
-    if (mode === 'normal') expect(replays.map(replay => replay.result)).toContain('Dismissed · 0 points');
+    if (mode === 'normal') expect(replays.map(replay => replay.result)).toContain('Dismissed · 0.00 points / move');
   });
 
   it.each(['normal', 'ww', 'ww-test'] as const)('%s Dismiss holds play for the dismiss delay', async mode => {
