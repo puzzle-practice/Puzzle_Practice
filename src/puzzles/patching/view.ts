@@ -1,3 +1,4 @@
+import { drawImage } from '../../core/artwork';
 import type { Images } from '../../core/assets';
 import type { Point } from '../../core/input';
 import type { Screen } from '../../core/screen';
@@ -287,7 +288,7 @@ export class PatchingView {
   private sprite(f: SpriteFrame): void {
     const c = this.screen.ctx;
     c.save(); c.translate(f.x, f.y); c.scale(f.scale, f.scale); c.rotate(f.angle); c.globalAlpha = clamp(f.alpha);
-    c.drawImage(this.images.get(f.name), f.tile * f.w, 0, f.w, f.h, -f.w / 2, -f.h / 2, f.w, f.h); c.restore();
+    drawImage(c, this.images.get(f.name), f.tile * f.w, 0, f.w, f.h, -f.w / 2, -f.h / 2, f.w, f.h); c.restore();
   }
   private text(value: string, x: number, y: number, size: number, alpha = 1, align: CanvasTextAlign = 'center'): void {
     drawGameText(this.screen.ctx, value, x, y, { px: size, alpha: clamp(alpha), align: align === 'left' || align === 'start' ? 'left' : align === 'right' || align === 'end' ? 'right' : 'center' });
