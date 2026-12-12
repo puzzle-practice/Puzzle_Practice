@@ -1,3 +1,4 @@
+import { drawImage } from '../../core/artwork';
 // The Dennav tutorial: lessons on each kind of chain, played on the Dennav board.
 // Examples show each chain; drills build its setup and practice it from a fresh board.
 import { Images } from '../../core/assets';
@@ -117,7 +118,7 @@ function moveText(action: Action, entry?: { colour: number; octant: number }): s
 }
 
 export default (async ({ screen, input, panel, store, ticks }) => {
-  const [images] = await Promise.all([Images.load(imageUrls), loadGameFont()]);
+  const [images] = await Promise.all([Images.load(imageUrls, import.meta.glob<string>('../navigation/media/upscaled/*.png', { eager: true, query: '?url', import: 'default' })), loadGameFont()]);
   const sounds = new SoundBank(soundUrls);
   const boardTimer = new BoardTimer();
   const review = new MistakeReview();
@@ -1457,7 +1458,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
   function star(colour: number, octant: number, r: number, highlighted = false, target = false): void {
     const [x, y] = position(octant, r);
     const tile = (target ? (highlighted ? 24 : 16) : highlighted ? 8 : 0) + ((octant + 2) % 8);
-    ctx.drawImage(images.get(`star_${COLOURS[colour]}`), tile * 56, 0, 56, 56, Math.trunc(x) - 28, Math.trunc(y) - 28, 56, 56);
+    drawImage(ctx, images.get(`star_${COLOURS[colour]}`), tile * 56, 0, 56, 56, Math.trunc(x) - 28, Math.trunc(y) - 28, 56, 56);
   }
   function drawBoard(scene: Scene, progress: number, now: number, glows: { cell: number; colour: string }[] = []): void {
     const cleared = new Set(scene.clear?.cells.map((c) => c.ring * 8 + c.octant));
@@ -1487,7 +1488,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
       if (angle === o) star(colour, o, r, lit);
       else {
         const [x, y] = position(angle, r);
-        ctx.drawImage(images.get(`star_${COLOURS[colour]}`), ((o + 2) % 8) * 56, 0, 56, 56, x - 28, y - 28, 56, 56);
+        drawImage(ctx, images.get(`star_${COLOURS[colour]}`), ((o + 2) % 8) * 56, 0, 56, 56, x - 28, y - 28, 56, 56);
       }
       ctx.restore();
     }
@@ -1559,7 +1560,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     screen.blit(images.get('title'), 0, 0);
     if (playing() && game) {
       ctx.save(); ctx.globalAlpha = 0.85;
-      ctx.drawImage(images.get('werewolf_rings'), (RINGS - 1 - selected) * 414, 0, 414, 414, CX - 207, CY - 207, 414, 414);
+      drawImage(ctx, images.get('werewolf_rings'), (RINGS - 1 - selected) * 414, 0, 414, 414, CX - 207, CY - 207, 414, 414);
       ctx.restore();
     }
     const current = scenes[0];
