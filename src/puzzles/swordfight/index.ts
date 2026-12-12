@@ -34,8 +34,7 @@ import { drawFace, FACE } from './faces';
 import { Match, type MatchSettings, type NpcSettings } from './match';
 import { PLAIN_SWORDS, SWORD_COLOURS, SWORD_NAMES, isHorizontal } from './strikes';
 import { PieceArt } from './piece-art';
-import { sfDisplay } from './display';
-import { getPuzzleSize, setUpscaledPieces, subscribeDisplay, upscaledPieces } from '../../core/display-preferences';
+import { setUpscaledPieces, subscribeDisplay, upscaledPieces } from '../../core/display-preferences';
 
 const imageUrls = import.meta.glob<string>('./media/*.png', { eager: true, query: '?url', import: 'default' });
 const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
@@ -247,7 +246,6 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const [images, icons, faceImages] = await Promise.all([Images.load(imageUrls), Images.load(swordIconUrls), Images.load(faceUrls), loadGameFont()]);
   const img = (name: string) => images.get(name);
   const art = new PieceArt(images);
-  const display = sfDisplay(screen, getPuzzleSize());
   let upscaled = upscaledPieces();
   let artLoad: Promise<Images> | null = null;
   let displayNote = '';
@@ -1110,7 +1108,6 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   boardGroup.append(palette);
   function refreshArt(): void {
     art.enabled = upscaled && !!art.upscaled;
-    display.setUpscaled(art.enabled);
     glowCache.clear();
     paletteIcons.forEach(paintIcon => paintIcon());
   }
@@ -1325,8 +1322,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   replays.setStopLive(() => { if (running) stop(); });
   if (upscaled) void setUpscaled(true);
   const unsubscribeDisplay = subscribeDisplay(() => {
-    display.setSize(getPuzzleSize());
     if (upscaled !== upscaledPieces()) void setUpscaled(upscaledPieces());
   });
-  return { frame, dispose: () => { disposed = true; unsubscribeDisplay(); display.dispose(); replays.dispose(); sounds.dispose(); } };
+  return { frame, dispose: () => { disposed = true; unsubscribeDisplay(); replays.dispose(); sounds.dispose(); } };
 }) satisfies PuzzleFactory;

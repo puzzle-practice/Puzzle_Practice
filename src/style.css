@@ -155,17 +155,14 @@ a {
   min-width: 0;
 }
 
-.sf-puzzle .play { grid-template-columns: minmax(0, 450px) minmax(260px, 320px); }
-#app.sf-display { max-width: var(--sf-page-width); }
-.sf-display .play {
-  grid-template-columns: minmax(0, var(--sf-puzzle-width)) minmax(260px, 320px);
-}
-.sf-display .stage { width: 100%; max-width: none; }
+.puzzle-display .play { grid-template-columns: minmax(0, var(--puzzle-native-width)) minmax(260px, 320px); }
+#app.puzzle-display-sized { max-width: var(--puzzle-page-width); }
+.puzzle-display-sized .play { grid-template-columns: minmax(0, var(--puzzle-width)) minmax(260px, 320px); }
+.puzzle-display-sized .stage { width: 100%; max-width: none; }
 
 @media (max-width: 760px) {
-  .sf-puzzle .play { grid-template-columns: minmax(0, 1fr); }
-  .sf-display .play { grid-template-columns: minmax(0, 1fr); }
-  .sf-display .stage { max-width: var(--sf-puzzle-width); }
+  .puzzle-display .play { grid-template-columns: minmax(0, 1fr); }
+  .puzzle-display-sized .stage { max-width: var(--puzzle-width); }
 }
 
 .game {
