@@ -27,7 +27,7 @@ describe('shared artwork drawing', () => {
     expect(ctx.drawImage).toHaveBeenLastCalledWith(expect.anything(), 0, 0, 108, 80, 1, 2, 54, 40);
     setUpscaledPieces(false);
     drawImage(ctx, original, 1, 2, 30, 40);
-    expect(ctx.drawImage).toHaveBeenLastCalledWith(original, 0, 0, 54, 40, 1, 2, 30, 40);
+    expect(ctx.drawImage).toHaveBeenLastCalledWith(original, 1, 2, 30, 40);
   });
 
   it('rebuilds composed sprites on a mode change and keeps their destination sizes logical', () => {

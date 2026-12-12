@@ -56,7 +56,9 @@ export function drawImage(ctx: CanvasRenderingContext2D, image: CanvasImageSourc
 export function drawImage(ctx: CanvasRenderingContext2D, image: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void;
 export function drawImage(ctx: CanvasRenderingContext2D, image: CanvasImageSource, ...args: number[]): void {
   const [actual, scale, width, height] = source(image);
-  if (args.length === 2) ctx.drawImage(actual, 0, 0, width * scale, height * scale, args[0], args[1], width, height);
+  if (args.length === 2 && scale === 1) ctx.drawImage(actual, args[0], args[1]);
+  else if (args.length === 4 && scale === 1) ctx.drawImage(actual, args[0], args[1], args[2], args[3]);
+  else if (args.length === 2) ctx.drawImage(actual, 0, 0, width * scale, height * scale, args[0], args[1], width, height);
   else if (args.length === 4) ctx.drawImage(actual, 0, 0, width * scale, height * scale, args[0], args[1], args[2], args[3]);
   else ctx.drawImage(actual, args[0] * scale, args[1] * scale, args[2] * scale, args[3] * scale, args[4], args[5], args[6], args[7]);
 }

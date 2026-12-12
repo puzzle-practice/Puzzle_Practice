@@ -1,3 +1,4 @@
+import { drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { drawGameText, drawPauseLabel, loadGameFont } from '../../core/game-text';
@@ -48,9 +49,11 @@ const validSeed=(s:unknown):s is number=>Number.isInteger(s)&&Number(s)>=0&&Numb
 /** The speed slider runs fast to the right, like the game's: its value is 600 less the tick time. */
 const sliderOf=(ms:number)=>MIN_TICK+MAX_TICK-ms;
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:rawReplayTime}) => {
   const pause=new SessionPause(rawTicks,rawReplayTime), {ticks,setReplayTime}=pause;
-  const [images]=await Promise.all([Images.load(import.meta.glob<string>('./media/*.png',{eager:true,query:'?url',import:'default'})),loadGameFont()]);
+  const [images]=await Promise.all([Images.load(import.meta.glob<string>('./media/*.png',{eager:true,query:'?url',import:'default'}), upscaledUrls),loadGameFont()]);
   let replays!: ReplayRecorder;
   const sounds=new SoundBank(import.meta.glob<string>('./sounds/*.mp3',{eager:true,query:'?url',import:'default'}),()=>replays?.isSeeking??false);
   let settings=readSettings(store.get('settings',DEFAULT_SETTINGS))??{...DEFAULT_SETTINGS};
@@ -147,7 +150,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   function draw():void {
     drawGame(ctx,images,game,!pause.paused);
     const title=images.get('title');
-    ctx.drawImage(title,Math.floor((450-title.width)/2),4);
+    drawImage(ctx, title,Math.floor((450-title.width)/2),4);
     text(`Loaded ${game.stats.loaded}`,20,566,14);
     text(`Tick ${Math.round(game.tickTime)} ms`,350,566,14);
     if(liveSettings.mode!=='loop'&&liveSettings.balls){const left=Math.max(0,game.board.balls);text(left?`${left} balls`:'Out of cannonballs!',225,566,14,left?'#fff6d4':'#ffb0a0',true);}
@@ -259,7 +262,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     // Crates, holes and the four pieces use their own art.
     const art:[string,number,number]|null=paint==='barrel'?['barrel',9,40]:paint==='crate'?['crates',0,CELL]:paint==='hole'?['holes',0,52]:paint==='swab'?['pieces',0,CELL]:paint==='shot'?['pieces',1,CELL]:paint==='powder'?['pieces',2,CELL]:paint==='wad'?['pieces',3,CELL]:null;
     if(art){const [name,index,size]=art,icon=document.createElement('canvas');icon.width=icon.height=size;icon.setAttribute('aria-hidden','true');
-      icon.getContext('2d')!.drawImage(images.get(name),index*size,0,size,size,0,0,size,size);button.append(icon);}
+      paintArtwork(icon,size,size,c=>drawImage(c,images.get(name),index*size,0,size,size,0,0,size,size));button.append(icon);}
     button.append(document.createTextNode(`${defaultKey} · ${PAINT_NAMES[paint]}`));
     button.addEventListener('click',()=>{queue(`palette:${palette===paint?'-':paint}`);panel.used();});
     panel.addSync(()=>{button.disabled=!creating()||replays.isPlaying;button.setAttribute('aria-pressed',String(palette===paint));});

@@ -1,3 +1,4 @@
+import { drawImage } from '../../core/artwork';
 import type { Images } from '../../core/assets';
 import { CANNON_ROWS, CRATE, EMPTY, HOLE, LOADED, LOOP, MAX_HEIGHT, PARTIAL, SWAB_IN, WASHING, WIDTH, type Piece } from './board';
 import { BLAST_MS, SMOKE_MS, WASH_MS, type GunningGame } from './game';
@@ -15,7 +16,7 @@ export const cannonY = (id: number, top: number, loop = false) => (loop ? LOOP.r
 
 function tile(ctx: CanvasRenderingContext2D, img: CanvasImageSource, index: number, w: number, h: number, x: number, y: number, alpha = 1): void {
   if (alpha !== 1) { ctx.save(); ctx.globalAlpha = alpha; }
-  ctx.drawImage(img, index * w, 0, w, h, x, y, w, h);
+  drawImage(ctx, img, index * w, 0, w, h, x, y, w, h);
   if (alpha !== 1) ctx.restore();
 }
 
@@ -49,13 +50,13 @@ function piecePosition(game: GunningGame, p: Piece, top: number): [number, numbe
 
 export function drawGame(ctx: CanvasRenderingContext2D, images: GunningImages, game: GunningGame, showPieces: boolean): void {
   const board = game.board, top = boardTop(board.height);
-  ctx.drawImage(images.get('background'), 0, 0);
+  drawImage(ctx, images.get('background'), 0, 0);
   // Behind the pieces: shadows, holes, rails and arrows.
   const railShadow = images.get('rail_shadow');
-  eachRailRow(game, top, (kind, y) => { const [, sy, h] = RAIL[kind]; ctx.drawImage(railShadow, 0, sy, 44, h, 3, y - 1, 44, h); });
-  for (const c of board.cannons) ctx.drawImage(images.get(c.left ? 'cannon_left_shadow' : 'cannon_right_shadow'), cannonX(c.id, board.loop), cannonY(c.id, top, board.loop));
+  eachRailRow(game, top, (kind, y) => { const [, sy, h] = RAIL[kind]; drawImage(ctx, railShadow, 0, sy, 44, h, 3, y - 1, 44, h); });
+  for (const c of board.cannons) drawImage(ctx, images.get(c.left ? 'cannon_left_shadow' : 'cannon_right_shadow'), cannonX(c.id, board.loop), cannonY(c.id, top, board.loop));
   const cellAt = (i: number): [number, number] => [LEFT + (i % WIDTH) * CELL, top + Math.floor(i / WIDTH) * CELL];
-  board.cells.forEach((raw, i) => { if ((raw & 0xff) === CRATE) ctx.drawImage(images.get('crate_shadow'), ...cellAt(i)); });
+  board.cells.forEach((raw, i) => { if ((raw & 0xff) === CRATE) drawImage(ctx, images.get('crate_shadow'), ...cellAt(i)); });
   board.cells.forEach((raw, i) => {
     if ((raw & 0xff) !== HOLE) return;
     const [x, y] = cellAt(i);
@@ -64,8 +65,8 @@ export function drawGame(ctx: CanvasRenderingContext2D, images: GunningImages, g
   const rails = images.get('rails');
   const end = eachRailRow(game, top, (kind, y) => {
     const [, sy, h] = RAIL[kind];
-    ctx.drawImage(rails, 0, sy, 25, h, 3, y - 1, 25, h);
-    ctx.drawImage(rails, 25, sy, 25, h, 422, y - 1, 25, h);
+    drawImage(ctx, rails, 0, sy, 25, h, 3, y - 1, 25, h);
+    drawImage(ctx, rails, 25, sy, 25, h, 422, y - 1, 25, h);
   });
   if (board.height !== MAX_HEIGHT) {
     // The rows the smaller deck doesn't use are shaded.
@@ -73,8 +74,8 @@ export function drawGame(ctx: CanvasRenderingContext2D, images: GunningImages, g
     ctx.fillRect(0, 42, 450, top - 44);
     ctx.fillRect(0, end, 450, 586 - end);
   }
-  ctx.drawImage(images.get('rail_top'), 0, top - 7);
-  ctx.drawImage(images.get('rail_bottom'), 0, end - 12);
+  drawImage(ctx, images.get('rail_top'), 0, top - 7);
+  drawImage(ctx, images.get('rail_bottom'), 0, end - 12);
   if (showPieces) {
     board.arrows.forEach((i, order) => {
       if (i === -1) return;
@@ -97,7 +98,7 @@ export function drawGame(ctx: CanvasRenderingContext2D, images: GunningImages, g
     tile(ctx, images.get(c.left ? 'cannon_left' : 'cannon_right'), frame, CANNON_W, CANNON_H, x, y);
     if (c.state === LOADED) {
       const ready = images.get('ready');
-      ctx.drawImage(ready, x + Math.floor((CANNON_W - ready.width) / 2), y + Math.floor((CANNON_H - ready.height) / 2));
+      drawImage(ctx, ready, x + Math.floor((CANNON_W - ready.width) / 2), y + Math.floor((CANNON_H - ready.height) / 2));
     }
   }
   board.cells.forEach((raw, i) => {
@@ -112,11 +113,11 @@ export function drawGame(ctx: CanvasRenderingContext2D, images: GunningImages, g
       continue;
     }
     const rowY = (board.loop ? LOOP.rows[a.cannon % 2] : CANNON_ROWS[a.cannon >> 1]) * CELL + top;
-    if (t < BLAST_MS) { ctx.drawImage(images.get(left ? 'blast_left' : 'blast_right'), x + (left ? -BLAST_W : CANNON_W), rowY); continue; }
+    if (t < BLAST_MS) { drawImage(ctx, images.get(left ? 'blast_left' : 'blast_right'), x + (left ? -BLAST_W : CANNON_W), rowY); continue; }
     // The smoke drifts out from the gunport as it fades.
     const alpha = Math.max(0, 1 - (t - BLAST_MS) / SMOKE_MS), start = x - (left ? SMOKE_W - CANNON_W : 0), dir = left ? -1 : 1;
     ctx.save(); ctx.globalAlpha = alpha;
-    ctx.drawImage(images.get('smoke'), start + dir * Math.floor(SMOKE_W - alpha * SMOKE_W), rowY);
+    drawImage(ctx, images.get('smoke'), start + dir * Math.floor(SMOKE_W - alpha * SMOKE_W), rowY);
     ctx.restore();
   }
   if (showPieces) for (const p of game.piecesInCannons()) tile(ctx, images.get('pieces'), p.type - 20, CELL, CELL, ...piecePosition(game, p, top));
