@@ -1,3 +1,4 @@
+import { drawImage } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { drawGameText, drawPauseLabel, gameFont, loadGameFont, TEXT_WHITE, TEXT_YELLOW } from '../../core/game-text';
@@ -35,9 +36,11 @@ const draftSeed=(s:unknown):DraftSeed|null=>{
   return validSeed(seed)&&read?{seed,layout:read}:null;
 };
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:rawReplayTime}) => {
   const pause=new SessionPause(rawTicks,rawReplayTime), {ticks,setReplayTime}=pause;
-  const [images]=await Promise.all([Images.load(import.meta.glob<string>('./media/*.png',{eager:true,query:'?url',import:'default'})),loadGameFont()]);
+  const [images]=await Promise.all([Images.load(import.meta.glob<string>('./media/*.png',{eager:true,query:'?url',import:'default'}), upscaledUrls),loadGameFont()]);
   let replays!: ReplayRecorder;
   const sounds=new SoundBank(import.meta.glob<string>('./sounds/*.mp3',{eager:true,query:'?url',import:'default'}),()=>replays?.isSeeking??false);
   let settings=readSettings(store.get('settings',DEFAULT_SETTINGS))??{...DEFAULT_SETTINGS};
@@ -164,7 +167,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     const performance=indicatorStep(game.performance.value,liveSettings.indicatorMax);
     const level=Math.round(performance/20*6);
     const frame=performance?Math.floor(now/(1000/(20*performance/20)))%7:0;
-    ctx.drawImage(images.get(`feedback${level}`),frame*42,0,42,42,389,14,42,42);
+    drawImage(ctx, images.get(`feedback${level}`),frame*42,0,42,42,389,14,42,42);
     text('SAILING',225,10,24,'#ffec9b',true);
     text(`D${liveSettings.difficulty}`,24,373,14);
     // As in the game: up to nine stars stacked from the bottom; progress spans difficulty+1 boards.
@@ -173,15 +176,15 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     const stars=Math.min(9,boardsPerCycle), total=percent*stars, full=Math.trunc(total/100), part=total%100;
     for(let i=0;i<stars;i++){
       const tile=i<full?2:i===full&&part>0?1:0;
-      ctx.drawImage(images.get('stars'),tile*21,0,21,21,30,405+(8-i)*19,21,21);
+      drawImage(ctx, images.get('stars'),tile*21,0,21,21,30,405+(8-i)*19,21,21);
     }
     if(liveSettings.tokens){
       text('Tokens',400,70,12,'#fff3b1',true);
       BONUS_SETS[liveSettings.tokens].forEach((token,i)=>{
         const y=92+i*59;
         if(token===liveSettings.desired){ctx.strokeStyle='#ffe569';ctx.lineWidth=2;ctx.strokeRect(382,y-2,42,53);}
-        ctx.drawImage(images.get('bonus_background'),0,0,60,50,382,y,40,34);
-        ctx.drawImage(images.get('bonus'),token*CELL,0,CELL,CELL,385,y,34,34);
+        drawImage(ctx, images.get('bonus_background'),0,0,60,50,382,y,40,34);
+        drawImage(ctx, images.get('bonus'),token*CELL,0,CELL,CELL,385,y,34,34);
         text(String(game.tokenUnits[token]),403,y+34,12,'#fff3b1',true);
       });
     }
