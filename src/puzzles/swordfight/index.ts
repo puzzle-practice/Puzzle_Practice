@@ -34,7 +34,8 @@ import { drawFace, FACE } from './faces';
 import { Match, type MatchSettings, type NpcSettings } from './match';
 import { PLAIN_SWORDS, SWORD_COLOURS, SWORD_NAMES, isHorizontal } from './strikes';
 import { PieceArt } from './piece-art';
-import { puzzleSize, PUZZLE_SIZES, sfDisplay } from './display';
+import { sfDisplay } from './display';
+import { getPuzzleSize, setUpscaledPieces, subscribeDisplay, upscaledPieces } from '../../core/display-preferences';
 
 const imageUrls = import.meta.glob<string>('./media/*.png', { eager: true, query: '?url', import: 'default' });
 const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
@@ -246,9 +247,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const [images, icons, faceImages] = await Promise.all([Images.load(imageUrls), Images.load(swordIconUrls), Images.load(faceUrls), loadGameFont()]);
   const img = (name: string) => images.get(name);
   const art = new PieceArt(images);
-  let size = puzzleSize(store.get<unknown>('puzzleSize', 'current'));
-  const display = sfDisplay(screen, size);
-  let upscaled = store.get<unknown>('upscaledPieces', false) === true;
+  const display = sfDisplay(screen, getPuzzleSize());
+  let upscaled = upscaledPieces();
   let artLoad: Promise<Images> | null = null;
   let displayNote = '';
   let disposed = false;
@@ -995,14 +995,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
   const clockNow = () => (match?.endedAt ? match.endedAt : running ? ticks() : ticks());
   panel.clock(() => ({ label: 'Time', ms: match ? clockNow() - startedAt : 0 }));
-  const displayGroup = panel.controlSettings.group('SF display');
-  displayGroup.toggle('Upscaled pieces', () => upscaled, on => { void setUpscaled(on); }, { keepsSession: true });
-  displayGroup.select('Puzzle size', PUZZLE_SIZES, () => size, value => {
-    size = value;
-    store.set('puzzleSize', size);
-    display.setSize(size);
-  });
-  displayGroup.note(() => displayNote);
+  panel.globalSettings.group('Artwork').note(() => displayNote);
   panel.controls(PUZZLE, KEYS);
 
   const session = panel.session();
@@ -1123,7 +1116,6 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   }
   async function setUpscaled(on: boolean): Promise<void> {
     upscaled = on;
-    store.set('upscaledPieces', on);
     displayNote = '';
     refreshArt();
     if (!on || art.upscaled) return;
@@ -1137,7 +1129,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       artLoad = null;
       if (disposed || !upscaled) return;
       upscaled = false;
-      store.set('upscaledPieces', false);
+      setUpscaledPieces(false);
       displayNote = 'Upscaled pieces could not load. Try again.';
       refreshArt();
     }
@@ -1332,5 +1324,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   // Opening a replay file ends a game in progress, as its Stop button would.
   replays.setStopLive(() => { if (running) stop(); });
   if (upscaled) void setUpscaled(true);
-  return { frame, dispose: () => { disposed = true; display.dispose(); replays.dispose(); sounds.dispose(); } };
+  const unsubscribeDisplay = subscribeDisplay(() => {
+    display.setSize(getPuzzleSize());
+    if (upscaled !== upscaledPieces()) void setUpscaled(upscaledPieces());
+  });
+  return { frame, dispose: () => { disposed = true; unsubscribeDisplay(); display.dispose(); replays.dispose(); sounds.dispose(); } };
 }) satisfies PuzzleFactory;

@@ -1,18 +1,5 @@
 import type { Screen } from '../../core/screen';
-
-export const PUZZLE_SIZES = [
-  { value: 'current', label: 'Default' },
-  { value: 'fit', label: 'Fit window' },
-  { value: '1', label: '100%' },
-  { value: '1.25', label: '125%' },
-  { value: '1.5', label: '150%' },
-  { value: '2', label: '200%' },
-] as const;
-export type PuzzleSize = typeof PUZZLE_SIZES[number]['value'];
-
-export function puzzleSize(value: unknown): PuzzleSize {
-  return PUZZLE_SIZES.find(option => option.value === value)?.value ?? 'current';
-}
+import type { PuzzleSize } from '../../core/display-preferences';
 
 /** Only the SF page opts into this layout; explicit sizes may scroll vertically. */
 export function sfDisplay(screen: Screen, initial: PuzzleSize) {
