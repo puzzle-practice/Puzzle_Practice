@@ -1,3 +1,4 @@
+import { artworkCanvas, artworkScale, drawImage } from '../../core/artwork';
 import type { Images } from '../../core/assets';
 import { EMPTY, PULLEYS, ROWS, isLink, linkDirs, rowSize, shapeOf, type Point } from './board';
 import { AXES, FADE_MS, REFILL_MS, cellPos, pulleyPos, type RiggingGame, type Scene } from './game';
@@ -17,7 +18,7 @@ function pieceColours(images: RiggingImages): number[][] {
   if (swatches) return swatches;
   const c = document.createElement('canvas'); c.width = PIECE * 8; c.height = PIECE;
   const g = c.getContext('2d', { willReadFrequently: true })!;
-  g.drawImage(images.get('pieces'), 0, 0, PIECE * 8, PIECE, 0, 0, PIECE * 8, PIECE);
+  drawImage(g, images.get('pieces'), 0, 0, PIECE * 8, PIECE, 0, 0, PIECE * 8, PIECE);
   swatches = Array.from({ length: 8 }, (_, t) => {
     const d = g.getImageData(t * PIECE, 0, PIECE, PIECE).data;
     let r = 0, gg = 0, b = 0, n = 0;
@@ -33,18 +34,18 @@ function spliceBand(images: RiggingImages, type: number, primary: number, second
   if (cached) return cached;
   const colours = pieceColours(images), rope = [196, 170, 120];
   const p = primary >= 0 && primary < 8 ? colours[primary] : rope, s = secondary >= 0 && secondary < 8 ? colours[secondary] : rope;
-  const c = document.createElement('canvas'); c.width = PIECE; c.height = PIECE;
-  const g = c.getContext('2d', { willReadFrequently: true })!;
-  g.drawImage(images.get('splices'), (type - 12) * PIECE, 0, PIECE, PIECE, 0, 0, PIECE, PIECE);
-  const data = g.getImageData(0, 0, PIECE, PIECE), d = data.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const r = d[i], gr = d[i + 1], b = d[i + 2];
-    const target = r > gr + 30 && r > b + 30 ? p : gr > r + 30 && gr > b + 30 ? s : null;
-    if (!target) continue;
-    const light = Math.max(r, gr) / 200;
-    d[i] = Math.min(255, target[0] * light); d[i + 1] = Math.min(255, target[1] * light); d[i + 2] = Math.min(255, target[2] * light);
-  }
-  g.putImageData(data, 0, 0);
+  const c = artworkCanvas(PIECE, PIECE, g => {
+    drawImage(g, images.get('splices'), (type - 12) * PIECE, 0, PIECE, PIECE, 0, 0, PIECE, PIECE);
+    const data = g.getImageData(0, 0, PIECE * artworkScale(), PIECE * artworkScale()), d = data.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], gr = d[i + 1], b = d[i + 2];
+      const target = r > gr + 30 && r > b + 30 ? p : gr > r + 30 && gr > b + 30 ? s : null;
+      if (!target) continue;
+      const light = Math.max(r, gr) / 200;
+      d[i] = Math.min(255, target[0] * light); d[i + 1] = Math.min(255, target[1] * light); d[i + 2] = Math.min(255, target[2] * light);
+    }
+    g.putImageData(data, 0, 0);
+  });
   tinted.set(id, c);
   return c;
 }
@@ -55,10 +56,10 @@ export function drawPiece(ctx: CanvasRenderingContext2D, images: RiggingImages, 
   if (p === EMPTY) return;
   const t = p & 15, left = Math.round(x - PIECE / 2), top = Math.round(y - PIECE / 2);
   ctx.save(); ctx.globalAlpha *= alpha;
-  ctx.drawImage(images.get('pieces'), t * PIECE, 0, PIECE, PIECE, left, top, PIECE, PIECE);
-  if (isLink(p)) ctx.drawImage(spliceBand(images, t, ends[0], ends[1]), left, top);
+  drawImage(ctx, images.get('pieces'), t * PIECE, 0, PIECE, PIECE, left, top, PIECE, PIECE);
+  if (isLink(p)) drawImage(ctx, spliceBand(images, t, ends[0], ends[1]), left, top);
   const shape = shapeOf(p);
-  if (shape) ctx.drawImage(images.get('bonus'), shape * PIECE, 0, PIECE, PIECE, left, top, PIECE, PIECE);
+  if (shape) drawImage(ctx, images.get('bonus'), shape * PIECE, 0, PIECE, PIECE, left, top, PIECE, PIECE);
   ctx.restore();
 }
 
@@ -110,11 +111,11 @@ function drawPulleys(ctx: CanvasRenderingContext2D, images: RiggingImages, activ
     if (i === active) {
       const frame = Math.min(8, Math.floor(glowMs / 100));
       ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI * 2 * i / 6);
-      ctx.drawImage(glow, frame * 120, 0, 120, 140, -60, -70, 120, 140);
+      drawImage(ctx, glow, frame * 120, 0, 120, 140, -60, -70, 120, 140);
       ctx.restore();
     }
     const frame = i === spinning ? Math.floor(spinMs / 60) % 6 : 0;
-    ctx.drawImage(sheet, frame * 250, i * 250, 250, 250, x - PULLEY_ORIGINS[i][0], y - PULLEY_ORIGINS[i][1], 250, 250);
+    drawImage(ctx, sheet, frame * 250, i * 250, 250, 250, x - PULLEY_ORIGINS[i][0], y - PULLEY_ORIGINS[i][1], 250, 250);
   });
 }
 
@@ -138,7 +139,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, images: RiggingImages, 
     if (scene.tar?.length && t < scene.delay!) {
       // Tar splatters over its spot before the pull runs.
       const frame = Math.min(8, Math.floor(t / 100));
-      for (const p of scene.tar) { const [x, y] = cellPos(p); ctx.drawImage(images.get('splatter'), frame * 132, 0, 132, 117, x - 66, y - 58, 132, 117); }
+      for (const p of scene.tar) { const [x, y] = cellPos(p); drawImage(ctx, images.get('splatter'), frame * 132, 0, 132, 117, x - 66, y - 58, 132, 117); }
     }
     if (t >= scene.delay!) for (const f of scene.flights!) {
       const u = (t - scene.delay!) / f.duration;
@@ -159,24 +160,24 @@ export function drawBoard(ctx: CanvasRenderingContext2D, images: RiggingImages, 
     const [x, y] = cellPos(game.cursor);
     ctx.save();
     if (game.selecting) ctx.filter = 'brightness(1.6)';
-    ctx.drawImage(images.get('cursor'), x - 20, y - 20);
+    drawImage(ctx, images.get('cursor'), x - 20, y - 20);
     ctx.restore();
   }
 }
 
 /** The rope coils along the bottom: one loop per piece pulled, a wild at twenty. */
 export function drawCoils(ctx: CanvasRenderingContext2D, images: RiggingImages, game: RiggingGame, warning: boolean, now: number): void {
-  ctx.drawImage(images.get('cache'), 115, 552);
+  drawImage(ctx, images.get('cache'), 115, 552);
   const scene = game.scenes[0], coils = Math.min(20, game.coils);
   if (scene?.kind === 'cache') {
     const frame = Math.min(18, Math.floor(game.sceneElapsed / (scene.duration / 19)));
-    ctx.drawImage(images.get('cache_clear'), frame * 212, 0, 212, 34, coilPos(0)[0] - 9, 559, 212, 34);
+    drawImage(ctx, images.get('cache_clear'), frame * 212, 0, 212, 34, coilPos(0)[0] - 9, 559, 212, 34);
   } else {
     const flash = warning && Math.floor(now / 100) % 2 === 0;
     for (let i = 0; i < coils; i++) {
       const [x, y] = coilPos(i);
       ctx.save(); if (flash && i >= coils - 5) ctx.globalAlpha = 0.35;
-      ctx.drawImage(images.get('coil'), x - 9, y - 17);
+      drawImage(ctx, images.get('coil'), x - 9, y - 17);
       ctx.restore();
     }
   }
@@ -189,6 +190,6 @@ export function drawActivated(ctx: CanvasRenderingContext2D, images: RiggingImag
   shapes.forEach((s, i) => {
     const a = Math.PI * 2 * i / shapes.length, r = shapes.length > 1 ? PIECE / 2 : 0;
     const px = x + r * Math.sin(a), py = y + r * Math.cos(a);
-    ctx.drawImage(images.get('bonus'), s * PIECE, 0, PIECE, PIECE, px - PIECE / 2, py - PIECE / 2, PIECE, PIECE);
+    drawImage(ctx, images.get('bonus'), s * PIECE, 0, PIECE, PIECE, px - PIECE / 2, py - PIECE / 2, PIECE, PIECE);
   });
 }

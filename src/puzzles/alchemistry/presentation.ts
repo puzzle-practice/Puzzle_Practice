@@ -1,3 +1,4 @@
+import { artworkCanvas, drawImage } from '../../core/artwork';
 import type { Images } from '../../core/assets';
 import { Bottle, colorOf, inlets, specialOf, valid, type Cell, type PathNode } from './logic';
 
@@ -30,36 +31,37 @@ export class Art {
   constructor(readonly images: Images, readonly ctx: CanvasRenderingContext2D) {}
   draw(name: string, x: number, y: number, frame = 0, width?: number, height?: number, color?: number): void {
     const image = this.images.get(name), w = width ?? image.width, h = height ?? (color === undefined ? image.height : image.height / 10);
-    this.ctx.drawImage(image, frame * w, (color ?? 0) * h, w, h, Math.round(x), Math.round(y), w, h);
+    drawImage(this.ctx, image, frame * w, (color ?? 0) * h, w, h, Math.round(x), Math.round(y), w, h);
   }
   private tube(ctx: CanvasRenderingContext2D, piece: number, tube: number, color = colorOf(piece, tube)): void {
     const shape = SHAPES[inlets(piece, tube)];
     if (!shape) return;
-    ctx.drawImage(this.images.get(shape[0]), shape[1] * 46, color * 43, 46, 43, 0, 0, 46, 43);
+    drawImage(ctx, this.images.get(shape[0]), shape[1] * 46, color * 43, 46, 43, 0, 0, 46, 43);
   }
   private drainFrame(piece: number, tube: number, node: PathNode, frame: number): HTMLCanvasElement {
     const key = `${piece}:${tube}:${node.incoming.map(Number).join('')}:${frame}`;
     const cached = this.drainCache.get(key);
     if (cached) return cached;
-    const canvas = document.createElement('canvas'); canvas.width = 46; canvas.height = 43;
-    const c = canvas.getContext('2d')!;
-    if (frame === 0) this.tube(c, piece, tube);
-    else {
-      this.tube(c, piece, tube, 0);
-      if (frame !== 3) {
-        const liquid = document.createElement('canvas'); liquid.width = 46; liquid.height = 43;
-        const l = liquid.getContext('2d')!; this.tube(l, piece, tube);
-        // Liquid retreats from the connected inlets, followed by the central blob.
-        const mask = document.createElement('canvas'); mask.width = 46; mask.height = 43;
-        const m = mask.getContext('2d')!;
-        if (frame === 2) m.drawImage(this.images.get('blob'), 0, 0);
-        for (let direction = 0; direction < 6; direction++) if (node.incoming[direction]) {
-          m.drawImage(this.images.get('nubs'), direction * 46, 0, 46, 43, 0, 0, 46, 43);
+    const canvas = artworkCanvas(46, 43, c => {
+      if (frame === 0) this.tube(c, piece, tube);
+      else {
+        this.tube(c, piece, tube, 0);
+        if (frame !== 3) {
+          const liquid = artworkCanvas(46, 43, l => {
+            this.tube(l, piece, tube);
+            // Liquid retreats from the connected inlets, followed by the central blob.
+            const mask = artworkCanvas(46, 43, m => {
+              if (frame === 2) drawImage(m, this.images.get('blob'), 0, 0);
+              for (let direction = 0; direction < 6; direction++) if (node.incoming[direction]) {
+                drawImage(m, this.images.get('nubs'), direction * 46, 0, 46, 43, 0, 0, 46, 43);
+              }
+            });
+            l.globalCompositeOperation = 'destination-out'; drawImage(l, mask, 0, 0);
+          });
+          drawImage(c, liquid, 0, 0);
         }
-        l.globalCompositeOperation = 'destination-out'; l.drawImage(mask, 0, 0);
-        c.drawImage(liquid, 0, 0);
       }
-    }
+    });
     this.drainCache.set(key, canvas);
     return canvas;
   }
@@ -67,33 +69,31 @@ export class Art {
     const ctx = this.ctx;
     let canvas = this.cache.get(piece);
     if (!canvas) {
-      canvas = document.createElement('canvas'); canvas.width = 46; canvas.height = 43;
-      const c = canvas.getContext('2d')!;
-      this.tube(c, piece, 1); this.tube(c, piece, 0);
+      canvas = artworkCanvas(46, 43, c => { this.tube(c, piece, 1); this.tube(c, piece, 0); });
       this.cache.set(piece, canvas);
     }
     if (drains.length) {
-      const copy = document.createElement('canvas'); copy.width = 46; copy.height = 43;
-      const c = copy.getContext('2d')!;
-      for (const tube of [1, 0]) {
-        const drain = drains.find(d => d.node.tube === tube && now >= d.start);
-        if (!drain) { this.tube(c, piece, tube); continue; }
-        const t = Math.min(3, (now - drain.start) / 20), frame = Math.floor(t), blend = t - frame;
-        c.globalAlpha = 1 - blend; c.drawImage(this.drainFrame(piece, tube, drain.node, frame), 0, 0);
-        if (blend) { c.globalAlpha = blend; c.drawImage(this.drainFrame(piece, tube, drain.node, frame + 1), 0, 0); }
-        c.globalAlpha = 1;
-      }
+      const copy = artworkCanvas(46, 43, c => {
+        for (const tube of [1, 0]) {
+          const drain = drains.find(d => d.node.tube === tube && now >= d.start);
+          if (!drain) { this.tube(c, piece, tube); continue; }
+          const t = Math.min(3, (now - drain.start) / 20), frame = Math.floor(t), blend = t - frame;
+          c.globalAlpha = 1 - blend; drawImage(c, this.drainFrame(piece, tube, drain.node, frame), 0, 0);
+          if (blend) { c.globalAlpha = blend; drawImage(c, this.drainFrame(piece, tube, drain.node, frame + 1), 0, 0); }
+          c.globalAlpha = 1;
+        }
+      });
       canvas = copy;
     }
     ctx.save(); ctx.translate(Math.round(x) + 23, Math.round(y) + 21.5);
     if (angle) { ctx.imageSmoothingEnabled = true; ctx.rotate(angle); }
-    ctx.drawImage(canvas, -23, -21.5); ctx.restore();
+    drawImage(ctx, canvas, -23, -21.5); ctx.restore();
     if (quicksilver > 0) {
-      const white = document.createElement('canvas'); white.width = 46; white.height = 43;
-      const c = white.getContext('2d')!;
-      for (const tube of [1, 0]) if (colorOf(piece, tube) === 9) this.tube(c, piece, tube);
-      c.globalCompositeOperation = 'source-in'; c.fillStyle = '#fff'; c.fillRect(0, 0, 46, 43);
-      ctx.save(); ctx.globalAlpha = .65 * quicksilver; ctx.drawImage(white, Math.round(x), Math.round(y)); ctx.restore();
+      const white = artworkCanvas(46, 43, c => {
+        for (const tube of [1, 0]) if (colorOf(piece, tube) === 9) this.tube(c, piece, tube);
+        c.globalCompositeOperation = 'source-in'; c.fillStyle = '#fff'; c.fillRect(0, 0, 46, 43);
+      });
+      ctx.save(); ctx.globalAlpha = .65 * quicksilver; drawImage(ctx, white, Math.round(x), Math.round(y)); ctx.restore();
     }
     const special = specialOf(piece);
     if (special) this.draw('special_pieces', x, y, special - 1, 46, 43);
@@ -109,7 +109,7 @@ export class Art {
       const unfilled = !bottle.full;
       const fillHeight = unfilled ? 9 * size - 3 : 75;
       const color = bottle.next > 0 ? bottle.next : bottle.top;
-      ctx.drawImage(this.images.get('bottles_full'), (size - 1) * 36, color * 75 + 75 - fillHeight,
+      drawImage(ctx, this.images.get('bottles_full'), (size - 1) * 36, color * 75 + 75 - fillHeight,
         36, fillHeight, 0, 75 - fillHeight, 36, fillHeight);
       this.draw('bottles_shine', 0, 0, size - 1, 36, 75);
       const name = ['label_single', 'label_double', 'label_triple', 'label_quadruple'][size - 1];
@@ -119,9 +119,7 @@ export class Art {
     ctx.restore();
   }
   bottleImage(bottle: Bottle): HTMLCanvasElement {
-    const canvas = document.createElement('canvas'); canvas.width = 36; canvas.height = 75;
-    new Art(this.images, canvas.getContext('2d')!).bottle(bottle, 0, 0);
-    return canvas;
+    return artworkCanvas(36, 75, c => new Art(this.images, c).bottle(bottle, 0, 0));
   }
   small(bottle: Bottle | null, slot: number): void {
     const [x, y] = slotPosition(slot);

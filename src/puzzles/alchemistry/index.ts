@@ -1,3 +1,4 @@
+import { drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { SoundBank } from '../../core/audio';
@@ -49,8 +50,10 @@ interface Spark { x: number; y: number; start: number; color: number; frame: num
 interface GroupAnimation { group: FillGroup; start: number; pour: number; change: number; end: number; applied: boolean; sounded: boolean }
 interface Rotation { x: number; y: number; piece: number; start: number; clockwise: boolean }
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
-  const images = await Images.load(imageUrls);
+  const images = await Images.load(imageUrls, upscaledUrls);
   await loadGameFont();
   const ctx = screen.ctx, art = new Art(images, ctx), pause = new SessionPause(rawTicks, rawReplayTime), ticks = pause.ticks;
   let replays!: ReplayRecorder;
@@ -354,7 +357,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       for (let part = 0; part < 9; part++) {
         const x = bottleX(b.x) + (part % 3) * 12 + Math.trunc(b.velocities[part][0] * ms);
         const y = 480 + Math.floor(part / 3) * 25 + Math.trunc(b.velocities[part][1] * ms + .5 * .00004 * ms * ms);
-        ctx.drawImage(b.image, (part % 3) * 12, Math.floor(part / 3) * 25, 12, 25, x, y, 12, 25);
+        drawImage(ctx, b.image, (part % 3) * 12, Math.floor(part / 3) * 25, 12, 25, x, y, 12, 25);
       }
       ctx.restore();
     }
@@ -481,7 +484,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const icon = document.createElement('canvas');
     icon.width = 46; icon.height = 43;
     icon.setAttribute('aria-hidden', 'true');
-    draw(new Art(images, icon.getContext('2d')!));
+    paintArtwork(icon, 46, 43, c => draw(new Art(images, c)));
     button.append(icon, document.createTextNode(label));
     button.addEventListener('click', () => { record(`palette:${chosen() ? '-' : value}`); panel.used(); });
     panel.addSync(() => {

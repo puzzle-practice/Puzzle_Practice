@@ -1,3 +1,4 @@
+import { drawImage } from '../../core/artwork';
 import type { Images } from '../../core/assets';
 import { CRAB, EMPTY, HEIGHT, JELLY, WIDTH } from './board';
 import { BilgingGame, FADE_MS, PUFFER_BURST_MS, crabDuration, riseDuration, type Scene } from './game';
@@ -12,19 +13,19 @@ export function drawPiece(ctx: CanvasRenderingContext2D, images: BilgingImages, 
   if (p === EMPTY) return;
   const t = p & 15;
   ctx.save(); ctx.globalAlpha = alpha;
-  if (t === CRAB) ctx.drawImage(images.get('crab'), 0, 0, CELL, CELL, x, y, CELL, CELL);
-  else if (t === JELLY) ctx.drawImage(images.get('jellyfish'), 3 * CELL, 0, CELL, CELL, x, y, CELL, CELL);
-  else ctx.drawImage(images.get(alt ? 'pieces_alt' : 'pieces'), t * CELL, 0, CELL, CELL, x, y, CELL, CELL);
+  if (t === CRAB) drawImage(ctx, images.get('crab'), 0, 0, CELL, CELL, x, y, CELL, CELL);
+  else if (t === JELLY) drawImage(ctx, images.get('jellyfish'), 3 * CELL, 0, CELL, CELL, x, y, CELL, CELL);
+  else drawImage(ctx, images.get(alt ? 'pieces_alt' : 'pieces'), t * CELL, 0, CELL, CELL, x, y, CELL, CELL);
   const bonus = (p & 240) >> 4;
-  if (bonus) ctx.drawImage(images.get('bonus'), bonus * CELL, 0, CELL, CELL, x, y, CELL, CELL);
+  if (bonus) drawImage(ctx, images.get('bonus'), bonus * CELL, 0, CELL, CELL, x, y, CELL, CELL);
   ctx.restore();
 }
 
 /** A whole token: the upper half's lower edge above the lower half's upper edge. */
 export function drawToken(ctx: CanvasRenderingContext2D, images: BilgingImages, token: number, x: number, y: number, size = CELL): void {
   const sheet = images.get('bonus'), h = CELL / 2, s = size / CELL;
-  ctx.drawImage(sheet, (token * 2 + 1) * CELL, h, CELL, h, x, y, size, h * s);
-  ctx.drawImage(sheet, token * 2 * CELL, 0, CELL, h, x, y + h * s, size, h * s);
+  drawImage(ctx, sheet, (token * 2 + 1) * CELL, h, CELL, h, x, y, size, h * s);
+  drawImage(ctx, sheet, token * 2 * CELL, 0, CELL, h, x, y + h * s, size, h * s);
 }
 
 function pufferFrame(t: number): number {
@@ -63,17 +64,17 @@ export function drawBoard(ctx: CanvasRenderingContext2D, images: BilgingImages, 
   if (scene?.kind === 'crabs' && scene.cleared) for (const c of scene.cleared) {
     const f = Math.min(1, t / crabDuration(c.x)), to = c.x < WIDTH / 2 ? -1 : WIDTH;
     const frame = Math.floor(t / 125) % 2;
-    ctx.drawImage(images.get('crab'), frame * CELL, 0, CELL, CELL, LEFT + (c.x + (to - c.x) * f) * CELL, rowTop(c.y), CELL, CELL);
+    drawImage(ctx, images.get('crab'), frame * CELL, 0, CELL, CELL, LEFT + (c.x + (to - c.x) * f) * CELL, rowTop(c.y), CELL, CELL);
   }
   const puffer = scene?.kind === 'puffer' ? { at: scene.at!, t } : scene?.kind === 'clear' && scene.at ? { at: scene.at, t: PUFFER_BURST_MS + t } : null;
   if (puffer) {
     const frame = pufferFrame(puffer.t);
-    if (frame < 4) ctx.drawImage(images.get('pufferfish'), frame * CELL * 3, 0, CELL * 3, CELL * 3, LEFT + (puffer.at.x - 1) * CELL, rowTop(puffer.at.y + 1), CELL * 3, CELL * 3);
+    if (frame < 4) drawImage(ctx, images.get('pufferfish'), frame * CELL * 3, 0, CELL * 3, CELL * 3, LEFT + (puffer.at.x - 1) * CELL, rowTop(puffer.at.y + 1), CELL * 3, CELL * 3);
   }
   if (scene?.kind === 'jelly' && scene.at) {
     const frame = Math.min(3, Math.floor(t / (1000 / 6)));
     ctx.save(); ctx.globalAlpha = Math.max(0, 1 - t / scene.duration);
-    ctx.drawImage(images.get('jellyfish'), frame * CELL, 0, CELL, CELL, LEFT + scene.at.x * CELL, rowTop(scene.at.y), CELL, CELL);
+    drawImage(ctx, images.get('jellyfish'), frame * CELL, 0, CELL, CELL, LEFT + scene.at.x * CELL, rowTop(scene.at.y), CELL, CELL);
     ctx.restore();
   }
   if (scene?.kind === 'token' && scene.at && scene.token) {
@@ -84,7 +85,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, images: BilgingImages, 
   }
   if (active && !game.busy) {
     const { x, y } = game.cursor;
-    ctx.drawImage(images.get('cursor'), LEFT + x * CELL - 2, rowTop(y) - 2);
+    drawImage(ctx, images.get('cursor'), LEFT + x * CELL - 2, rowTop(y) - 2);
   }
   ctx.fillStyle = 'rgba(0,75,162,0.6)';
   ctx.fillRect(LEFT, TOP + (HEIGHT - water) * CELL, WIDTH * CELL, water * CELL);

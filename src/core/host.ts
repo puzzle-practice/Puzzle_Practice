@@ -9,6 +9,8 @@ import { Screen } from './screen';
 import { Store } from './storage';
 import { Simulation } from './simulation';
 import { isVirtualTime, realNow, setFrameRunner } from './realtime';
+import { puzzleDisplay } from './display';
+import { refreshArtworkIcons } from './artwork';
 
 export interface RunningPuzzle {
   stop(): void;
@@ -34,10 +36,12 @@ export async function runPuzzle(
 
   let instance: PuzzleInstance;
   let panel: Panel;
+  let disposeDisplay = () => {};
   const abort = () => input.dispose();
   signal?.addEventListener('abort', abort, { once: true });
   try {
     panel = new Panel(panelRoot, canvas);
+    disposeDisplay = puzzleDisplay(screen);
     panel.onUsed = () => canvas.focus();
     instance = await factory({ screen, input, panel, store, ticks, setReplayTime });
     if (signal?.aborted) {
@@ -45,6 +49,7 @@ export async function runPuzzle(
       signal.throwIfAborted();
     }
   } catch (error) {
+    disposeDisplay();
     input.dispose();
     throw error;
   } finally {
@@ -59,6 +64,7 @@ export async function runPuzzle(
   // When frames stopped without the tab being hidden (a covered window or a sleeping computer),
   // the stalled time is left out rather than played back as a fast burst (see GameTime).
   const catchUp = () => {
+    refreshArtworkIcons(panelRoot);
     if (time.dropStall() > 0) input.clampTo(time.elapsed());
     simulation.advance(time.elapsed(), at => clock.frame(() => instance.frame(input.drain(at))));
   };
@@ -86,6 +92,7 @@ export async function runPuzzle(
       document.removeEventListener('visibilitychange', onVisibility);
       for (const event of ['click', 'change', 'input']) panelRoot.removeEventListener(event, catchUp, true);
       instance.dispose?.();
+      disposeDisplay();
     },
   };
 }

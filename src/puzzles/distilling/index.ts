@@ -1,3 +1,4 @@
+import { artworkCanvas, drawImage, paintArtwork } from '../../core/artwork';
 // Distilling presentation and practice controls: swaps, lit corners, furnace heat,
 // column burns, vial fill and messages. Board rules live in logic.ts.
 import { Images } from '../../core/assets';
@@ -205,8 +206,10 @@ interface Message {
   down: boolean;
 }
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({ screen, input, panel, store, ticks, setReplayTime }) => {
-  const [images] = await Promise.all([Images.load(imageUrls), loadGameFont()]);
+  const [images] = await Promise.all([Images.load(imageUrls, upscaledUrls), loadGameFont()]);
   const img = (name: string) => images.get(name);
   const sounds = new SoundBank<Sound>(soundUrls, () => replays?.isSeeking ?? false);
   const ctx = screen.ctx;
@@ -219,18 +222,17 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     const key = (type << 4) | mask;
     let canvas = pieceCache.get(key);
     if (!canvas) {
-      canvas = document.createElement('canvas');
-      canvas.width = canvas.height = CELL;
-      const c = canvas.getContext('2d')!;
-      const sheet = img(PIECE_SHEETS[type]);
-      const h = CELL / 2;
-      // Quarter d lights when the piece can swap in direction d: top-right, top-left, bottom-left, bottom-right.
-      const qx = [h, 0, 0, h];
-      const qy = [0, 0, h, h];
-      for (let q = 0; q < 4; q++) {
-        const frame = mask & (1 << q) ? 1 : 0;
-        c.drawImage(sheet, frame * CELL + qx[q], qy[q], h, h, qx[q], qy[q], h, h);
-      }
+      canvas = artworkCanvas(CELL, CELL, c => {
+        const sheet = img(PIECE_SHEETS[type]);
+        const h = CELL / 2;
+        // Quarter d lights when the piece can swap in direction d: top-right, top-left, bottom-left, bottom-right.
+        const qx = [h, 0, 0, h];
+        const qy = [0, 0, h, h];
+        for (let q = 0; q < 4; q++) {
+          const frame = mask & (1 << q) ? 1 : 0;
+          drawImage(c, sheet, frame * CELL + qx[q], qy[q], h, h, qx[q], qy[q], h, h);
+        }
+      });
       pieceCache.set(key, canvas);
     }
     return canvas;
@@ -830,8 +832,8 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     const level = game ? game.furnaceLevel() : 59;
     const x = VIEW_X + FURNACE_X;
     const y = VIEW_Y + FURNACE_Y;
-    ctx.drawImage(img('furnace'), 0, 0, FURNACE_W, level, x, y, FURNACE_W, level);
-    ctx.drawImage(img('furnace_hot'), 0, level, FURNACE_W, FURNACE_H - level, x, y + level, FURNACE_W, FURNACE_H - level);
+    drawImage(ctx, img('furnace'), 0, 0, FURNACE_W, level, x, y, FURNACE_W, level);
+    drawImage(ctx, img('furnace_hot'), 0, level, FURNACE_W, FURNACE_H - level, x, y + level, FURNACE_W, FURNACE_H - level);
   }
 
   function drawVial(): void {
@@ -857,8 +859,8 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     ctx.rect(VIEW_X, VIEW_Y, VIEW_W, VIEW_H);
     ctx.clip();
     for (const p of [...pieces.flat(), ...leaving]) {
-      if (p.selected) ctx.drawImage(img('selected_glow'), VIEW_X + p.x, VIEW_Y + p.y);
-      ctx.drawImage(pieceImage(p.type, p.mask), VIEW_X + p.x, VIEW_Y + p.y);
+      if (p.selected) drawImage(ctx, img('selected_glow'), VIEW_X + p.x, VIEW_Y + p.y);
+      drawImage(ctx, pieceImage(p.type, p.mask), VIEW_X + p.x, VIEW_Y + p.y);
     }
     ctx.restore();
   }
@@ -952,7 +954,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     drawFurnace();
     if (active) {
       const [cx, cy] = game ? spot(cursor.col, cursor.row) : [0, 0];
-      ctx.drawImage(img('cursor'), VIEW_X + cx, VIEW_Y + cy);
+      drawImage(ctx, img('cursor'), VIEW_X + cx, VIEW_Y + cy);
     }
     drawMessages(now);
 
@@ -1124,7 +1126,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     const icon = document.createElement('canvas');
     icon.width = icon.height = CELL;
     icon.setAttribute('aria-hidden', 'true');
-    icon.getContext('2d')!.drawImage(pieceImage(PAINT_ORDER[i], 0), 0, 0);
+    paintArtwork(icon, CELL, CELL, c => drawImage(c, pieceImage(PAINT_ORDER[i], 0), 0, 0));
     button.append(icon, document.createTextNode(`${i + 1} · ${name}`));
     button.addEventListener('click', () => {
       palettePiece = palettePiece === PAINT_ORDER[i] ? null : PAINT_ORDER[i];

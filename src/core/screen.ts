@@ -1,6 +1,8 @@
 // Shared canvas drawing operations:
 // fixed logical size, images blitted at their top-left, text drawn from its top-left.
 
+import { artworkSize, drawImage } from './artwork';
+
 export type Drawable = HTMLImageElement | HTMLCanvasElement;
 
 /** Text metrics: CSS family, pixel size and baseline ascent. */
@@ -23,6 +25,7 @@ export interface BlitOptions {
 
 export class Screen {
   readonly ctx: CanvasRenderingContext2D;
+  private resolution = 1;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -32,6 +35,16 @@ export class Screen {
     canvas.width = width;
     canvas.height = height;
     this.ctx = canvas.getContext('2d')!;
+    this.ctx.imageSmoothingEnabled = false;
+  }
+
+  /** Change the backing resolution while keeping drawing and input in logical pixels. */
+  setResolution(scale: 1 | 2): void {
+    if (this.resolution === scale) return;
+    this.resolution = scale;
+    this.canvas.width = this.width * scale;
+    this.canvas.height = this.height * scale;
+    this.ctx.setTransform(scale, 0, 0, scale, 0, 0);
     this.ctx.imageSmoothingEnabled = false;
   }
 
@@ -54,26 +67,25 @@ export class Screen {
     if (alpha !== undefined && alpha <= 0) return;
     const quarterTurns = (((Math.round(rotate / 90) % 4) + 4) % 4) as 0 | 1 | 2 | 3;
     if (!area && !flipX && quarterTurns === 0 && alpha === undefined) {
-      ctx.drawImage(img, x, y);
+      drawImage(ctx, img, x, y);
       return;
     }
     ctx.save();
     if (alpha !== undefined) ctx.globalAlpha = Math.min(255, alpha) / 255;
     if (area) {
       const [ax, ay, aw, ah] = area.map(Math.trunc);
-      if (aw > 0 && ah > 0) ctx.drawImage(img, ax, ay, aw, ah, x, y, aw, ah);
+      if (aw > 0 && ah > 0) drawImage(ctx, img, ax, ay, aw, ah, x, y, aw, ah);
       ctx.restore();
       return;
     }
-    const w = img.width;
-    const h = img.height;
+    const [w, h] = artworkSize(img);
     // A rotated image keeps its top-left at (x, y), with its bounding box swapped for 90/270.
     const outW = quarterTurns % 2 ? h : w;
     const outH = quarterTurns % 2 ? w : h;
     ctx.translate(x + outW / 2, y + outH / 2);
     ctx.rotate((-quarterTurns * Math.PI) / 2);
     if (flipX) ctx.scale(-1, 1);
-    ctx.drawImage(img, -w / 2, -h / 2);
+    drawImage(ctx, img, -w / 2, -h / 2);
     ctx.restore();
   }
 
