@@ -1,12 +1,37 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Input } from './input';
-import type { Screen } from './screen';
+import { Screen } from './screen';
 
 vi.mock('./audio', () => ({ unlockAudio() {} }));
 vi.mock('./panel', () => ({ isTyping: () => false }));
 afterEach(() => vi.unstubAllGlobals());
 
 describe('timestamped browser input', () => {
+  it.each([1, 1.25, 1.5, 2])('keeps recorded pointer coordinates logical when the puzzle is displayed at %s×', scale => {
+    const browser = new EventTarget(); vi.stubGlobal('window', browser);
+    let cssScale = scale;
+    const ctx = { setTransform() {}, imageSmoothingEnabled: false };
+    const canvas = Object.assign(new EventTarget(), { width: 0, height: 0, focus() {}, getContext: () => ctx,
+      getBoundingClientRect: () => ({ left: 10, top: 20, width: 450 * cssScale, height: 600 * cssScale }) });
+    const screen = new Screen(canvas as unknown as HTMLCanvasElement, 450, 600);
+    const input = new Input(screen, () => 0);
+    screen.setResolution(2);
+    canvas.dispatchEvent(Object.assign(new Event('mousedown', { cancelable: true }), {
+      button: 0, clientX: 10 + 125.5 * cssScale, clientY: 20 + 225.5 * cssScale,
+    }));
+    // Change both CSS size and artwork resolution in the middle of a held pointer gesture.
+    cssScale = scale === 2 ? 1 : 2;
+    screen.setResolution(1);
+    browser.dispatchEvent(Object.assign(new Event('mouseup'), {
+      button: 0, clientX: 10 + 200.5 * cssScale, clientY: 20 + 300.5 * cssScale,
+    }));
+    expect(input.drain()).toEqual([
+      { type: 'mousedown', button: 1, pos: [125, 225] }, { type: 'mouseup', button: 1, pos: [200, 300] },
+    ]);
+    expect(input.mouse).toEqual([200, 300]);
+    input.dispose();
+  });
+
   it('keeps future keys and pointer positions out of earlier catch-up steps', () => {
     const browser = new EventTarget(); vi.stubGlobal('window', browser);
     const canvas = Object.assign(new EventTarget(), { focus() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }) });

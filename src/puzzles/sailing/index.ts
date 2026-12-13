@@ -291,7 +291,8 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   const approximations=panel.settings.group('Approximations');
   approximations.number('Top indicator threshold (approx.)',()=>settings.indicatorMax,value=>{settings.indicatorMax=value;save();preview();},{min:1,max:1000,step:0.01});
   approximations.hint(()=>'The indicator uses the game’s default threshold curve (top 7.48 points/pair), which may differ from live play. Reports use Learning until live ratings are verified. Token availability is forced for practice; ship maneuver conversion is not simulated.');
-  panel.controls('sailing',KEYS);
+  const replayBindings = KEYS;
+  panel.controls('sailing', replayBindings);
   historyGroup(panel,history,[{label:'Points / pair',value:g=>g.score.toFixed(2)},{label:'Chain',value:g=>String(g.chain)},{label:'Token units',value:g=>String(g.tokens)}],'Past games',{
     available:g=>typeof g.replayAt==='number'&&(replays?.hasPlayableAt(g.replayAt,typeof g.replayId==='string'?g.replayId:undefined)??false),
     play:g=>{if(typeof g.replayAt==='number')void replays.playAt(g.replayAt,typeof g.replayId==='string'?g.replayId:undefined);},
@@ -317,6 +318,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   replays.openEnded=()=>running&&!editing&&(liveCreate||!liveSettings.timerMs);
   replays.onTakeOver=()=>{savedSettings=null;};
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayBindings;
   replays.fingerprint=()=>stateText(game,running,finished,startAt,endAt,fast,fastUntil,[...held],[...repeats]);
   function preview():void {if(!running){liveSettings={...settings};liveCreate=mode==='Create';editing=liveCreate;game=new SailingGame(settings,42);if(liveCreate)showDraft();finished=false;}}
   preview();

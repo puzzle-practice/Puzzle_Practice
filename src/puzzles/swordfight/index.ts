@@ -9,7 +9,7 @@ import { SessionPause } from '../../core/pause';
 import { Images } from '../../core/assets';
 import { SoundBank } from '../../core/audio';
 import { copyText, pasteText } from '../../core/clipboard';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, replayControls } from '../../core/controls';
 import { drawGameText, drawPauseLabel, floatAt, gameTextBox, loadGameFont, wrapGameText, BOARD_FONT_SMALL } from '../../core/game-text';
 import { sessionAverages } from '../../core/duty/desk';
 import { currentPirate } from '../../core/duty/profile';
@@ -987,7 +987,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
   const clockNow = () => (match?.endedAt ? match.endedAt : running ? ticks() : ticks());
   panel.clock(() => ({ label: 'Time', ms: match ? clockNow() - startedAt : 0 }));
-  panel.controls(PUZZLE, KEYS);
+  const replayBindings = KEYS;
+  panel.controls(PUZZLE, replayBindings);
 
   const session = panel.session();
   session.select('Mode', [{ value: 'fight', label: 'Fight' }, { value: 'create', label: 'Freeplay' }] as Option<'fight' | 'create'>[],
@@ -1272,6 +1273,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     savedSettings = null;
   };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls(replayBindings, { next: [']'], prev: ['['] });
   replays.fingerprint = () => stateText(match, running, finished);
 
   // Opening a replay file ends a game in progress, as its Stop button would.

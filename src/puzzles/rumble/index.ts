@@ -16,7 +16,7 @@ import { RumbleAudio } from './audio';
 import { punchPosition } from './punch';
 import { paintGlove } from './portrait';
 import { drawImpact, impactHighlight } from './impact';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, fixedKeyMatches, replayControls } from '../../core/controls';
 import { drawGameText, drawPauseLabel, floatAt, gameTextBox, loadGameFont, wrapGameText, BOARD_FONT_SMALL } from '../../core/game-text';
 import { sessionAverages } from '../../core/duty/desk';
 import { currentPirate } from '../../core/duty/profile';
@@ -884,15 +884,15 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     if (viewer.on) {
       if (event.type === 'keydown') {
         const k = event.key;
-        if (k === 'arrowleft' || k === 'arrowright') stepBludgeon(k === 'arrowleft' ? -1 : 1);
-        else if (k === 'arrowup' || k === 'arrowdown') stepKind(k === 'arrowup' ? -1 : 1);
-        else if (k === 'a' || k === 's') stepSlot(k === 'a' ? -1 : 1);
-        else if (k === 'r') reshuffle();
+        if (fixedKeyMatches(k, 'viewerLeft', 'arrowleft') || fixedKeyMatches(k, 'viewerRight', 'arrowright')) stepBludgeon(fixedKeyMatches(k, 'viewerLeft', 'arrowleft') ? -1 : 1);
+        else if (fixedKeyMatches(k, 'viewerUp', 'arrowup') || fixedKeyMatches(k, 'viewerDown', 'arrowdown')) stepKind(fixedKeyMatches(k, 'viewerUp', 'arrowup') ? -1 : 1);
+        else if (fixedKeyMatches(k, 'viewerPrev', 'a') || fixedKeyMatches(k, 'viewerNext', 's')) stepSlot(fixedKeyMatches(k, 'viewerPrev', 'a') ? -1 : 1);
+        else if (fixedKeyMatches(k, 'viewerShuffle', 'r')) reshuffle();
       }
       // The viewer covers the board, so nothing reaches the game while it's open.
       return event.type === 'keydown' || event.type === 'keyup' || event.type === 'mousedown' || event.type === 'mouseup';
     }
-    if ((event.type === 'keydown' || event.type === 'keyup') && event.key === 'control') {
+    if ((event.type === 'keydown' || event.type === 'keyup') && fixedKeyMatches(event.key, 'chargePaint', 'control')) {
       chargePaint = event.type === 'keydown';
       lastPainted = -1;
       return true;
@@ -1818,7 +1818,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   panel.clock(() => mode === 'Aim trainer'
     ? { label: 'Time left', ms: aim?.remaining(ticks()) ?? AIM_MS, countdown: true, warn: (aim?.remaining(ticks()) ?? AIM_MS) <= 10000 }
     : { label: 'Time', ms: match ? (match.endedAt || ticks()) - startedAt : 0 });
-  panel.controls(PUZZLE, [...KEYS, ...CREATE_KEYS]);
+  const replayBindings = [...KEYS, ...CREATE_KEYS];
+  panel.controls(PUZZLE, replayBindings);
 
   const session = panel.session();
   session.select('Mode', MODES, () => mode, (m) => {
@@ -2407,6 +2408,18 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     savedDifficulty = null;
   };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls(
+    [...replayBindings,
+    { id: 'chargePaint', defaultKey: 'control' },
+    { id: 'viewerLeft', defaultKey: 'arrowleft' },
+    { id: 'viewerRight', defaultKey: 'arrowright' },
+    { id: 'viewerUp', defaultKey: 'arrowup' },
+    { id: 'viewerDown', defaultKey: 'arrowdown' },
+    { id: 'viewerPrev', defaultKey: 'a' },
+    { id: 'viewerNext', defaultKey: 's' },
+    { id: 'viewerShuffle', defaultKey: 'r' }],
+    { next: [']'], prev: ['['], fireL: ['arrowup'], erase: ['delete'] },
+  );
   replays.fingerprint = () => aiming() ? stateText(match, aim, running, finished) : stateText(match, running, finished);
 
   // Opening a replay file ends a game in progress, as its Stop button would.

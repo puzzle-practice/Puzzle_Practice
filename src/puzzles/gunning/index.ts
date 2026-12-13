@@ -285,7 +285,8 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   options.hint(()=>settings.mode==='loop'?'Practise either mirrored side. Point an arrow towards a muzzle to load it; Down keeps pieces circulating. Darkened guns cannot accept pieces; they brighten when ready. Place arrows on any open cell; the three newest remain. A powder, wad, shot load fires, then leaves the gun clean. Swabs clear mistakes. Each barrel keeps three of each piece on its side and returns consumed pieces in delayed, shuffled batches.':'Pieces come out of the barrel and follow your arrows. Load each cannon through its open end with powder, then wad, then shot. Swab a cannon after it fires, or to clear a wrong load. Only your three newest arrows stay on the deck.');
   const approximations=panel.settings.group('Approximations');
   approximations.hint(()=>'In the game the ship decides when loaded cannons fire, when it turns and when the deck takes holes. Here broadsides come on a fixed timer, the ship turns at random every few seconds, and holes are only placed at the start. Viking firing follows the game: every cannon fires each time all of them have been loaded. Reports show Learning because the game doesn’t show how it rates gunning.');
-  panel.controls('gunning',[...KEYS,...PAINT_KEYS.map(({id,label,defaultKey})=>({id,label,defaultKey}))]);
+  const replayBindings = [...KEYS,...PAINT_KEYS.map(({id,label,defaultKey})=>({id,label,defaultKey}))];
+  panel.controls('gunning', replayBindings);
   historyGroup(panel,history,[{label:'Guns / min',value:g=>g.score.toFixed(2)},{label:'Loaded',value:g=>String(g.loaded)},{label:'Overboard',value:g=>String(g.overboard)}],'Past games',{
     available:g=>typeof g.replayAt==='number'&&(replays?.hasPlayableAt(g.replayAt,typeof g.replayId==='string'?g.replayId:undefined)??false),
     play:g=>{if(typeof g.replayAt==='number')void replays.playAt(g.replayAt,typeof g.replayId==='string'?g.replayId:undefined);},
@@ -312,6 +313,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   replays.openEnded=()=>running&&!timed();
   replays.onTakeOver=()=>{savedSettings=null;};
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayBindings;
   replays.fingerprint=()=>stateText(game,running,finished,startAt,endAt,frozen,setup,dragFrom,movingBarrel,[...held],[...repeats]);
   function preview():void {if(!running){liveSettings={...settings};game=new GunningGame(settings,42);finished=false;}}
   const blur=()=>{resetInput();if(running&&!replays.isPlaying&&!pause.paused)pause.toggle();};

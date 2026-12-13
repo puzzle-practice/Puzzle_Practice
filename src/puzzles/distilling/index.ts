@@ -5,7 +5,7 @@ import { Images } from '../../core/assets';
 import { SoundBank } from '../../core/audio';
 import { copyText, pasteText } from '../../core/clipboard';
 import { drawGameText, drawPauseLabel, floatAt, gameTextBox, loadGameFont, FLOAT_MS } from '../../core/game-text';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, fixedKeyMatches, replayControls } from '../../core/controls';
 import { dutyDesk } from '../../core/duty/desk';
 import type { RatingScale } from '../../core/duty/ratings';
 import { columnOrbs } from './report';
@@ -906,7 +906,8 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
           const move = Object.entries(directionIds).find(([direction, id]) =>
             keyMatches(event.key, 'distilling', id, Object.keys(KEY_MOVES).find((key) => KEY_MOVES[key] === Number(direction) && key.startsWith('arrow')) ?? ''),
           );
-          const movement = move ? Number(move[0]) : ['1','2','3','4','6','7','8','9','home','end','pageup','pagedown'].includes(event.key) ? KEY_MOVES[event.key] : undefined;
+          const fixed = Object.entries(KEY_MOVES).find(([physical, direction]) => !physical.startsWith('arrow') && fixedKeyMatches(event.key, directionIds[direction], physical));
+          const movement = move ? Number(move[0]) : fixed?.[1];
           if (paintKey >= 0) paintWith = PAINT_ORDER[paintKey];
           else if (keyMatches(event.key, 'distilling', 'pause', 'escape')) togglePause();
           else if (movement !== undefined) moveCursor(movement);
@@ -1009,7 +1010,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   }
 
   const timerShown = () => (mode === 'Create' ? createTimerOn : timerOn);
-  panel.controls('distilling', [
+  const replayBindings = [
     { id: 'downLeft', label: 'Move down-left', defaultKey: 'ArrowLeft' },
     { id: 'upLeft', label: 'Move up-left', defaultKey: 'Home' },
     { id: 'up', label: 'Move up', defaultKey: 'ArrowUp' },
@@ -1020,7 +1021,8 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     { id: 'burn', label: 'Burn now', defaultKey: 'X' },
     { id: 'pause', label: 'Pause', defaultKey: 'Escape' },
     ...[1,2,3,4,5].map((n) => ({ id: `paint${n}`, label: `Paint piece ${n}`, defaultKey: String(n) })),
-  ]);
+  ];
+  panel.controls('distilling', replayBindings);
   const gameGroup = panel.session();
   gameGroup.select('Mode', MODES.filter(option => option.value !== 'Seeded'), () => mode === 'Seeded' ? 'Standard' : mode, (m) => {
     if (m !== 'Standard') { fixedSeed = false; store.set('seedMode', false); seedText = ''; }
@@ -1278,6 +1280,10 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     replayStartState = null;
   };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls(
+    replayBindings.map(binding => ['upLeft', 'downRight'].includes(binding.id) ? { ...binding, defaultKey: '' } : binding), { swap: ['5', 'clear'] },
+    { downLeft: ['1', '4', 'end'], upLeft: ['7', 'home'], up: ['8'], upRight: ['9', '6', 'pageup'], downRight: ['3', 'pagedown'], down: ['2'] },
+  );
   replays.fingerprint = () => stateText(game, swaps, swapCount, waitCount, running, active, timers.map((t) => t.at));
 
   // Opening a replay file ends a game in progress, as its Stop button would.

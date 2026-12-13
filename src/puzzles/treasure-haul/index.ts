@@ -11,7 +11,7 @@ import type { RatingScale } from '../../core/duty/ratings';
 import { LAIR_HAUL_CUTOFFS, twoMinuteScore } from '../../core/duty/gauntlet-ratings';
 import { historyGroup } from '../../core/history';
 import { ReplayRecorder, stateText, type PuzzleReplay, type ReplaySettingsCodec } from '../../core/replay';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, replayControls } from '../../core/controls';
 import { copyText, pasteText } from '../../core/clipboard';
 import type { InputEvent } from '../../core/input';
 import type { Option } from '../../core/panel';
@@ -1252,7 +1252,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     return { label: 'Time left', ms, countdown: true, warn: running && ms < 10000 };
   });
 
-  panel.controls('treasure-haul', [
+  const replayBindings = [
     { id: 'pause', label: 'Pause / resume', defaultKey: 'Escape' },
     { id: 'left', label: 'Move left', defaultKey: 'ArrowLeft' },
     { id: 'right', label: 'Move right', defaultKey: 'ArrowRight' },
@@ -1260,7 +1260,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     { id: 'down', label: 'Move down', defaultKey: 'ArrowDown' },
     { id: 'swap', label: 'Swap pieces', defaultKey: 'Space' },
     ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })),
-  ]);
+  ];
+  panel.controls('treasure-haul', replayBindings);
   const session = panel.session();
   const inChallenges = () => mode === 'spawn' || mode === 'rubies' || mode === 'clear';
   const challenge = (): Challenge => (mode === 'clear' ? clearPack : mode === 'rubies' ? 'rubies' : 'spawn');
@@ -1533,6 +1534,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     savedReplaySettings = null;
   };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls(replayBindings, { swap: ['enter'] });
   replays.fingerprint = () => stateText(board, chestSupply, chestMeter, running, finished, active, roundEnd, timers.map((t) => t.at));
 
   // Opening a replay file ends a game in progress, as its Stop button would.

@@ -1,7 +1,28 @@
 import { describe, expect, it } from 'vitest';
+import { controlKey } from './controls';
 import { compressReplay, decodeReplaySettings, decodeReplayBlob, encodeReplayBlob, isPuzzleReplay, packReplay, replayFileName, unpackReplay, type PuzzleReplay, type ReplaySettingsCodec } from './replay';
 
 describe('shareable replay format', () => {
+  it('stores ordered control presses and releases as action IDs, including gzip export and import', async () => {
+    const tape: PuzzleReplay = {
+      format: 'puzzle-practice-replay', version: 1, puzzle: 'vampire-carp', at: 1, duration: 100,
+      result: 'Stopped', settings: {}, seed: {}, frames: [{ t: 10, mouse: [20, 30], events: [
+        { type: 'keydown', key: controlKey(['flip']) }, { type: 'mousedown', button: 1, pos: [40, 50] },
+        { type: 'keyup', key: controlKey(['flip']) },
+      ] }],
+    };
+    const packed = packReplay(tape);
+    expect(packed.version).toBe(3);
+    expect(packed.frames[0]).toEqual([10, 20, 30, 1, [[4, ['flip']], [0, 1, 40, 50], [5, ['flip']]]]);
+    expect(unpackReplay({ ...packed, version: 2 })).toBeNull();
+    expect(await decodeReplayBlob(await encodeReplayBlob(tape))).toEqual(tape);
+    const legacy = { ...packed, version: 2, frames: [[10, 20, 30, 1, [[2, 'z'], [3, 'z']]]] };
+    expect(unpackReplay(legacy)?.frames[0].events).toEqual([{ type: 'keydown', key: 'z' }, { type: 'keyup', key: 'z' }]);
+    for (const invalid of [[], ['flip', 'flip'], [null], ['']]) {
+      expect(unpackReplay({ ...packed, frames: [[10, 20, 30, 1, [[4, invalid]]]] })).toBeNull();
+    }
+  });
+
   it('stores and restores an individually gzipped compact replay', async () => {
     if (!globalThis.CompressionStream || !globalThis.DecompressionStream) return;
     const replay: PuzzleReplay = {
@@ -38,7 +59,7 @@ describe('shareable replay format', () => {
     };
     const compact = packReplay(replay);
     const expanded = unpackReplay(compact)!;
-    expect(compact.version).toBe(2);
+    expect(compact.version).toBe(3);
     expect(expanded.frames).toEqual([
       { t: 20, mouse: [10, 20], events: [] },
       { t: 30, mouse: [12, 22], events: [
@@ -52,7 +73,7 @@ describe('shareable replay format', () => {
 
   it('compresses by dropping cursor-only frames while preserving input and actions', () => {
     const replay: PuzzleReplay = {
-      format: 'puzzle-practice-replay', version: 1, puzzle: 'blacksmithing', at: 1, duration: 500,
+      format: 'puzzle-practice-replay', version: 1, puzzle: 'swordfight', at: 1, duration: 500,
       result: 'Score 1', settings: {}, seed: {}, frames: [
         { t: 10, mouse: [4, 8], events: [], commands: [] },
         { t: 20, mouse: [10, 20], events: [], commands: [] },
@@ -68,7 +89,7 @@ describe('shareable replay format', () => {
     expect(replay.frames).toHaveLength(4);
   });
 
-  it.each(['distilling', 'shipwrightery'])('keeps held-mouse paths in %s because the path itself can make swaps', (puzzle) => {
+  it.each(['shipwrightery'])('keeps held-mouse paths in %s because the path itself can make swaps', (puzzle) => {
     const replay: PuzzleReplay = {
       format: 'puzzle-practice-replay', version: 1, puzzle, at: 1, duration: 500,
       result: 'Score 1', settings: {}, seed: {}, frames: [
@@ -95,9 +116,9 @@ describe('shareable replay format', () => {
     expect(compressReplay(replay).frames).toEqual(replay.frames);
   });
 
-  it('keeps Weaving hover samples because they choose incoming shuttle positions', () => {
+  it.each(['weaving', 'blacksmithing', 'distilling', 'patching', 'treasure-haul'])('keeps %s hover samples that determine the next keyboard target', puzzle => {
     const replay: PuzzleReplay = {
-      format: 'puzzle-practice-replay', version: 1, puzzle: 'weaving', at: 1, duration: 500,
+      format: 'puzzle-practice-replay', version: 1, puzzle, at: 1, duration: 500,
       result: 'Stopped', settings: { difficulty: 3 }, seed: 42, frames: [
         { t: 10, mouse: [80, 200], events: [] },
         { t: 20, mouse: [250, 200], events: [] },

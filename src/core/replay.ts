@@ -1,4 +1,5 @@
 import { setReplayPirate } from './duty/profile';
+import { ControlInput, controlActions, controlKey, type ReplayControl } from './controls';
 import { readReport, showsDutyReport, type DutyReport } from './duty/report';
 import type { InputEvent, Point } from './input';
 import { END_HOLD_MS } from './end-hold';
@@ -45,11 +46,11 @@ export interface PuzzleReplay {
   checks?: Array<[number, number]>;
 }
 
-/** Compact on-disk representation; playback expands this back into PuzzleReplay. */
+/** Compact on-disk representation; v3 adds named control press/release events. Playback also reads v2. */
 export interface CompactPuzzleReplay {
   runId?: string;
   format: 'puzzle-practice-replay';
-  version: 2;
+  version: 2 | 3;
   puzzle: string;
   at: number;
   duration: number;
@@ -145,12 +146,12 @@ export interface ReplayFrame {
 
 /** Tuple layout: [t, mouseX, mouseY, mask, events?, commands?, actions?]. */
 type CompactFrame = [number, number, number, number, ...unknown[]];
-type CompactEvent = [number, number | string, number?, number?];
+type CompactEvent = [number, number | string | string[], number?, number?];
 
 function isCompactPuzzleReplay(value: unknown): value is CompactPuzzleReplay {
   if (!value || typeof value !== 'object') return false;
   const tape = value as CompactPuzzleReplay;
-  return tape.format === 'puzzle-practice-replay' && tape.version === 2 && typeof tape.puzzle === 'string' &&
+  return tape.format === 'puzzle-practice-replay' && (tape.version === 2 || tape.version === 3) && typeof tape.puzzle === 'string' &&
     (tape.randomVersion === undefined || tape.randomVersion === 1) &&
     (tape.practice === undefined || typeof tape.practice === 'boolean') &&
     Number.isFinite(tape.at) && Number.isFinite(tape.duration) && tape.duration >= 0 && typeof tape.result === 'string' &&
@@ -168,6 +169,8 @@ export function packReplay(tape: PuzzleReplay): CompactPuzzleReplay {
     if (mask & 1) {
       tuple.push(frame.events.map((event): CompactEvent => {
         if ('key' in event) {
+          const actions = controlActions(event.key);
+          if (actions) return [event.type === 'keydown' ? 4 : 5, actions];
           return [event.type === 'keydown' ? 2 : 3, event.key];
         }
         const code = event.type === 'mousedown' ? 0 : 1;
@@ -181,7 +184,7 @@ export function packReplay(tape: PuzzleReplay): CompactPuzzleReplay {
     return tuple;
   });
   return {
-    format: 'puzzle-practice-replay', version: 2, puzzle: tape.puzzle, at: tape.at, duration: tape.duration,
+    format: 'puzzle-practice-replay', version: 3, puzzle: tape.puzzle, at: tape.at, duration: tape.duration,
     ...(tape.runId ? { runId: tape.runId } : {}),
     ...(tape.practice ? { practice: true } : {}),
     ...(tape.clockStart !== undefined ? { clockStart: tape.clockStart } : {}),
@@ -198,6 +201,7 @@ export function unpackReplay(value: unknown): PuzzleReplay | null {
   if (isPuzzleReplay(value)) return withReport(value, value.report);
   if (!isCompactPuzzleReplay(value)) return null;
   try {
+    const namedControls = value.version === 3;
     const frames = value.frames.map((raw): ReplayFrame => {
       const [t, mouseX, mouseY, mask, ...payloads] = raw as CompactFrame;
       if (!Number.isFinite(t) || !Number.isFinite(mouseX) || !Number.isFinite(mouseY) || !Number.isInteger(mask) || mask < 0 || mask > 7) {
@@ -220,6 +224,10 @@ export function unpackReplay(value: unknown): PuzzleReplay | null {
             return { type: code === 0 ? 'mousedown' : 'mouseup', button: value, pos: event.length === 2 ? [mouseX, mouseY] : [dx!, dy!] };
           }
           if ((code === 2 || code === 3) && typeof value === 'string') return { type: code === 2 ? 'keydown' : 'keyup', key: value };
+          if (namedControls && (code === 4 || code === 5) && Array.isArray(value) && value.length > 0 &&
+              value.every(id => typeof id === 'string' && id.length > 0) && event.length === 2 && value.length === new Set(value).size) {
+            return { type: code === 4 ? 'keydown' : 'keyup', key: controlKey(value) };
+          }
           throw new Error('invalid compact keyboard event');
         });
       }
@@ -296,8 +304,10 @@ export function decodeReplaySettings(tape: PuzzleReplay, codec: ReplaySettingsCo
  * hover. Weaving's hover places the next incoming shuttle; Gunning, Bilging and Alchemistry's moves
  * the cursor the keys act on; Rumble's aims the fists a key fires when it is let go.
  * Carpentry's cursor affects place-key selection and whether a held click has crossed its drag threshold.
+ * Blacksmithing, Distilling, Patching and Treasure Haul also choose keyboard targets from the mouse.
  */
-const HOVER_PUZZLES = new Set(['weaving', 'gunning', 'bilging', 'alchemistry', 'rumble', 'vampire-carp']);
+const HOVER_PUZZLES = new Set(['weaving', 'gunning', 'bilging', 'alchemistry', 'rumble', 'vampire-carp',
+  'blacksmithing', 'distilling', 'patching', 'treasure-haul']);
 
 export function compressReplay(tape: PuzzleReplay): PuzzleReplay {
   const heldButtons = new Set<number>();
@@ -398,6 +408,9 @@ export const CHECKPOINT_MS = 60_000;
 
 /** List metadata eagerly; load binary payloads and decoded tapes only when needed. */
 export class ReplayRecorder {
+  /** The same named controls shown in Settings, plus any fixed shortcuts and aliases. */
+  controls?: readonly ReplayControl[] | (() => readonly ReplayControl[]);
+  private readonly controlInput = new ControlInput();
   private tapes: ReplayMetadata[] = [];
   private readonly tapeIndices = new Map<string, number>();
   private readonly atIndices = new Map<number, number>();
@@ -649,6 +662,7 @@ export class ReplayRecorder {
     this.compressRecording = this.preferences.get<boolean>('compressReplays', true);
     this.previousMouse = [...p.mouse]; this.pendingMouse = null; this.pendingCheck = null;
     this.mouseButtonsDown.clear(); this.keysDown.clear();
+    this.controlInput.clear();
     // Whatever the replay was holding, the player isn't: their first frame releases it, and the
     // release is recorded, so the saved game lets go at the same moment.
     const buttons = new Set<number>(), keys = new Set<string>();
@@ -689,6 +703,7 @@ export class ReplayRecorder {
     this.recordStart = this.checkpointAt = start; this.previousMouse = [-1, -1]; this.pendingMouse = null; this.pendingCheck = null;
     this.checkpointed = null;
     this.mouseButtonsDown.clear(); this.keysDown.clear(); this.releases = [];
+    this.controlInput.clear();
     this.lastAt = Math.max(Date.now(), this.lastAt + 1);
     this.recording = { format: 'puzzle-practice-replay', version: 1, puzzle: this.puzzle, at: this.lastAt, duration: 0,
       runId: crypto.randomUUID(),
@@ -769,6 +784,7 @@ export class ReplayRecorder {
       // Inputs were applied inside individual simulation steps; the caller paints the final state.
       return { ...this.routed([], p.mouse, p.elapsed), renderOnly: true };
     }
+    if (this.controls) events = this.controlInput.resolve(events, this.puzzle, typeof this.controls === 'function' ? this.controls() : this.controls);
     if (this.recording) {
       if (events.some((event) => event.type === 'keydown' || event.type === 'mousedown')) this.claim();
       if (this.releases.length) events = [...this.releases.splice(0), ...events];

@@ -15,7 +15,7 @@ import {
   ShipSession, ShipBoard, STYLES, SWAP_MS, DIAGONAL_MS, FLASH_MS, GROW_MS,
   RETREAT_MS, CHAIN_WORDS, scoreWord, inBounds,
 } from './logic';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, fixedKeyMatches, replayControls } from '../../core/controls';
 import { copyText, pasteText } from '../../core/clipboard';
 import { EndHold } from '../../core/end-hold';
 import { MATERIAL_NAMES, SLOTS, boardCode, boardIssues, cardChoices, slotTier, fill as fillBoard, load as loadBoard, paint as paintSquare, readBoardCode, setCard } from './create';
@@ -397,7 +397,7 @@ export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplay
           if (at && session) paintAt(event.pos, (session.board.get(...at) + (event.button === 4 ? 1 : 4)) % 5, now);
           continue;
         }
-        if (event.type === 'keydown' && event.key === 'r' && !replays.isPlaying) {
+        if (event.type === 'keydown' && fixedKeyMatches(event.key, 'restart', 'r') && !replays.isPlaying) {
           if (running()) stop(); start();
         }
         if (event.type === 'mousedown' && event.button === 3) held = -1;
@@ -546,7 +546,8 @@ export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplay
     const issues = boardIssues(board(), difficulty);
     return issues.length ? `Not a board the game could deal: ${issues.join(' ')}` : '';
   }, { hidden: () => createOnly() || !running() });
-  panel.controls('shipwrightery', PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })));
+  const replayBindings = PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey }));
+  panel.controls('shipwrightery', replayBindings);
   panel.settings.group('Rules').hint(() => 'The tide takes 75 seconds. Each placement resets it; at 20 patterns, finish your combo during 15 seconds of overtime. Tutorial: three patterns, no tide and two seconds of overtime. Gold is fixed and matches any material.');
   panel.settings.group('Scoring').hint(() => 'Pattern points and combo multipliers follow the game. Points / pattern is the raw average. Ocean-wide ratings and difficulty adjustments are unavailable; no estimated rating is assigned.');
   historyGroup(panel, () => scoreHistory(store.history(historyKey()), g => completionScore(g.score, Number(g.patterns), 20, true)), [
@@ -571,6 +572,7 @@ export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplay
   replays.openEnded = () => running() && !!session?.create;
   replays.onTakeOver = () => { savedSettings = null; };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls([...replayBindings, { id: 'restart', defaultKey: 'r' }]);
   replays.fingerprint = () => stateText(session, selected, held, dragging, dragged, finishAt, saved, outcome);
   return { frame, dispose() { replays.dispose(); sounds.dispose(); } };
 }) satisfies PuzzleFactory;

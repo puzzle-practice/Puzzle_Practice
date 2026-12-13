@@ -4,7 +4,7 @@ import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { SoundBank } from '../../core/audio';
 import { copyText, pasteText } from '../../core/clipboard';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, fixedKeyMatches, replayControls } from '../../core/controls';
 import { loadGameFont } from '../../core/game-text';
 import { historyGroup } from '../../core/history';
 import type { InputEvent, Point } from '../../core/input';
@@ -137,15 +137,15 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   function key(key: string, now: number): void {
     const match = (id: string, fallback: string) => keyMatches(key, 'patching', id, fallback);
     let direction = -1;
-    if (match('up', 'w') || key === 'arrowup' || key === '8') direction = 0;
-    else if (match('right', 'd') || key === 'arrowright' || key === '6') direction = 1;
-    else if (match('down', 's') || key === 'arrowdown' || key === '2') direction = 2;
-    else if (match('left', 'a') || key === 'arrowleft' || key === '4') direction = 3;
+    if (match('up', 'w') || fixedKeyMatches(key, 'up', 'arrowup', '8')) direction = 0;
+    else if (match('right', 'd') || fixedKeyMatches(key, 'right', 'arrowright', '6')) direction = 1;
+    else if (match('down', 's') || fixedKeyMatches(key, 'down', 'arrowdown', '2')) direction = 2;
+    else if (match('left', 'a') || fixedKeyMatches(key, 'left', 'arrowleft', '4')) direction = 3;
     if (direction >= 0) { const n = neighbour(view.cursor, direction); if (board.inBounds(n)) view.cursor = n; }
-    else if (match('cw', 'e') || key === '9') rotate(view.cursor, 1, now);
-    else if (match('ccw', 'q') || key === '7') rotate(view.cursor, -1, now);
+    else if (match('cw', 'e') || fixedKeyMatches(key, 'cw', '9')) rotate(view.cursor, 1, now);
+    else if (match('ccw', 'q') || fixedKeyMatches(key, 'ccw', '7')) rotate(view.cursor, -1, now);
     else if (match('gust', 'enter')) gust(now);
-    else if (match('swap', 'space') || key === '5' || key === '0') {
+    else if (match('swap', 'space') || fixedKeyMatches(key, 'swap', '5', '0')) {
       if (view.selected === null) { const p = board.pieces.get(view.cursor); if (p && movable(p)) view.selected = view.cursor; }
       else { swap(view.selected, view.cursor, now); view.selected = null; }
     }
@@ -281,7 +281,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   gameSettings.select('Maneuvers', [{ value: 0, label: 'None' }, { value: 1, label: '4 Tokens' }, { value: 2, label: '5 Tokens' }], () => settings.bonusMode, value => { settings.bonusMode = value; save(); });
   gameSettings.hint(() => 'Difficulty stays fixed during practice. Each completed or torn board is followed by a new one.');
   panel.settings.group('Accuracy notes').hint(() => 'Board generation, connections, grommets and raw points follow the game rules. Wind intervals use YPPedia aligned highest to highest, with 75 s for the remaining lower levels. Live rating thresholds and supplied board seeds are unavailable. See docs/PATCHING.md for assumptions and open questions.');
-  panel.controls('patching', [...keyBindings, ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey }))]);
+  const replayBindings = [...keyBindings, ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey }))];
+  panel.controls('patching', replayBindings);
   panel.results(() => finished && liveSettings.mode !== 'create' ? { title: 'Patching practice complete', rows: [['Points / minute', shownScore().toFixed(2)], ['Boards patched', String(cleared)], ['Boards torn', String(torn)], ['Moves', String(moves)], ['Maneuver tokens', String(tokens)]] } : null);
   historyGroup(panel, () => scoreHistory(store.history(historyKey()), g => pointsPerMinute(g.score, Number(g.duration)) * difficultyFactor(settings.difficulty, 10)), [
     { label: 'Points / minute', value: game => game.score.toFixed(2) }, { label: 'Patched', value: game => String(game.cleared) }, { label: 'Torn', value: game => String(game.torn) },
@@ -304,6 +305,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   replays.openEnded = creating;
   replays.onTakeOver = () => { savedSettings = null; };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls(
+    replayBindings, {}, { up: ['arrowup', '8'], right: ['arrowright', '6'], down: ['arrowdown', '2'], left: ['arrowleft', '4'], cw: ['9'], ccw: ['7'], swap: ['5', '0'] },
+  );
   replays.fingerprint = () => stateText(board, running, finished, startAt, score, cleared, torn, gusts, moves, tokens, sequence,
     view.drag, view.selected, downButton, downAt, wheelAt);
   return { frame, dispose() { if (running) finish(); replays.dispose(); sounds.dispose(); } };
