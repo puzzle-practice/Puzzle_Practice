@@ -2229,6 +2229,92 @@ describe('Navigation input during a move', () => {
     instance.dispose?.();
   });
 
+  it.each(['single', 'cascade-single', 'top-double'] as const)('1.6 finishing single judges %s without requiring a next-board setup', async chart => {
+    const practice = await import('./dennav-tutorial/after-triple');
+    const { hasInnerWilds } = await import('./dennav-tutorial/cascade-single');
+    const { LESSONS } = await import('./dennav-tutorial/lessons');
+    const { act, gameAt, outcome, positionOf, INNER } = await import('./dennav-tutorial/engine');
+    const createGame = vi.spyOn(practice, 'afterTripleGame');
+    const store = new Store('dennav-tutorial');
+    store.set('lesson', 'cascade-single'); store.set('mode', 'cascade-finishing'); store.set('reviewMistakes', true);
+    const { panel, buttons, selections } = panelHarness();
+    let now = 0;
+    vi.stubGlobal('document', anyNode());
+    const canvas = { after() {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 600 }), width: 450, height: 600, style: {} };
+    const screen = new Proxy({ ctx: canvasContext(), canvas }, { get: (target, k) => k === 'ctx' || k === 'canvas' ? target[k] : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./dennav-tutorial/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1], drain() {} }, panel, store, ticks: () => now } as unknown as PuzzleContext);
+    const stats = () => store.get<import('./dennav-tutorial/practice-stats').ModeStats>('practiceStats:cascade-finishing:cascade-single', { current: null, history: [] });
+    const settle = () => { for (let i = 0; i < 120; i++) { now += 50; instance.frame([]); } };
+    expect(store.get('mode', '')).toBe('cascade-finishing');
+    let game = createGame.mock.results.at(-1)!.value! as ReturnType<typeof practice.afterTripleGame>;
+    expect(hasInnerWilds(positionOf(game))).toBe(true);
+    expect(game.board.cells.some(c => c !== -1)).toBe(true);
+    const deal = createGame.mock.calls.at(-1)![0];
+    expect(deal.result.charted).toBe(3);
+    expect(positionOf(game)).toMatchObject({ cells: deal.result.after.cells, targets: deal.result.after.targets });
+    const initial = positionOf(game);
+
+    // Retrying or skipping a started board cannot turn this drill into a failed attempt.
+    instance.frame([key('1'), key('arrowright')]);
+    buttons.get('Play:Practice:Retry board')!();
+    game = createGame.mock.results.at(-1)!.value!;
+    expect(positionOf(game)).toEqual(initial);
+    instance.frame([key('1'), key('arrowright')]);
+    instance.frame([key('r')]);
+    game = createGame.mock.results.at(-1)!.value!;
+    expect(stats().current).toMatchObject({ attempts: 0, fails: 0 });
+
+    // Reject an overflowing drop, and allow a stray clear without ending the attempt.
+    game.board.cells.fill(-1); game.entry = { colour: 0, octant: 0 };
+    for (let ring = 0; ring < 4; ring++) game.board.cells[ring * 8] = ring;
+    instance.frame([key('space')]); settle();
+    expect(game.booched).toBe(false);
+    game.board.cells.fill(-1);
+    game.board.cells[INNER * 8] = 0; game.board.cells[INNER * 8 + 1] = 0;
+    game.targets = [{ ring: INNER, octant: 4, colour: 1, wild: false }];
+    game.entry = { colour: 0, octant: 2 };
+    const deals = createGame.mock.calls.length;
+    instance.frame([key('space')]); settle();
+    expect(createGame).toHaveBeenCalledTimes(deals);
+    expect(stats().current).toMatchObject({ attempts: 0, fails: 0 });
+
+    let action: import('./dennav-tutorial/engine').Action;
+    if (chart === 'single') {
+      game.board.cells.fill(-1); game.board.cells[INNER * 8] = 0;
+      game.targets = [{ ring: INNER, octant: 0, colour: 0, wild: false }];
+      game.entry = { colour: 2, octant: 3 };
+      action = { kind: 'drop' };
+    } else {
+      const example = LESSONS.find(l => l.id === chart)!.moments[0];
+      example.position.cells.forEach((colour, cell) => { game.board.cells[cell] = colour; });
+      game.targets = example.position.targets.map(t => ({ ...t })); game.entry = { ...example.position.entry };
+      action = example.action;
+    }
+    const reference = gameAt(positionOf(game));
+    const result = outcome(act(reference, action), positionOf(reference));
+    expect(result.charted).toBe(chart === 'top-double' ? 2 : 1);
+    if (chart === 'single') expect(result.nextInnerWild).toBe(false);
+    instance.frame(action.kind === 'drop' ? [key('space')] : [key(String(4 - action.ring)), key(action.clockwise ? 'arrowright' : 'arrowleft')]);
+    settle();
+    if (chart === 'top-double') {
+      expect(createGame).toHaveBeenCalledTimes(deals);
+      expect(stats().current).toMatchObject({ attempts: 1, passes: 0, fails: 1 });
+      createGame.mockRestore(); instance.dispose?.();
+      return;
+    }
+    expect(createGame).toHaveBeenCalledTimes(deals + 1);
+    expect(stats().current).toMatchObject({ attempts: 1, passes: 1, fails: 0 });
+    const next = createGame.mock.results.at(-1)!.value!;
+    expect(next).not.toBe(game);
+    expect(hasInnerWilds(positionOf(next))).toBe(true);
+    expect(next.finished).toBe(false);
+    expect(store.get('practiceStats:cascade-practice:cascade-single', null)).toBeNull();
+    selections.get('Settings:Tutorial:Topic')!(1);
+    expect(store.get('mode', '')).toBe('learn');
+    createGame.mockRestore(); instance.dispose?.();
+  });
+
   it('starts tutorial timing on rotation or drop, ignores ring selection and saves the frozen time', async () => {
     let now = 1000;
     const date = vi.spyOn(Date, 'now').mockImplementation(() => now);
