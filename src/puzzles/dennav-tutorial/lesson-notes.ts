@@ -25,6 +25,10 @@ export const LESSON_NOTES: Record<string, LessonNotes> = {
     about: ['Practise the full combo using the stars and wild targets left by the previous clear.'],
     tips: [],
   },
+  'cascade-single:cascade-finishing': {
+    about: ['Chart a single from the board left by a vertical triple. No cascade or particular board afterwards is needed; each single starts a new board.'],
+    tips: [],
+  },
   'cascade-single:practise': {
     about: ['Practise the full combo from an empty board.'],
     tips: [],
