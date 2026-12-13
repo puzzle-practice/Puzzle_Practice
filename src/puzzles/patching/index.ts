@@ -1,3 +1,4 @@
+import { difficultyFactor, pointsPerMinute, scoreHistory } from '../../core/scoring';
 import { drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
@@ -64,6 +65,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const busy = () => running || (replays?.isPlaying ?? false);
   const wind = () => liveSettings.mode === 'create' ? 0 : liveSettings.wind ?? difficultyInfo(liveSettings.difficulty).wind;
   const historyKey = () => `difficulty:${settings.difficulty}:wind:${settings.wind ?? 'level'}:tokens:${settings.bonusMode}`;
+  const shownScore = () => pointsPerMinute(score, Math.max(0, (running ? ticks() : endAt) - startAt)) * difficultyFactor(liveSettings.difficulty, 10);
   const save = () => store.set('settings', settings);
   const resetInput = () => { view.drag = null; view.selected = null; downButton = 0; held.clear(); paintWith = null; painting = false; };
   const seedMode = seedControls(panel, store, () => running || !!replays?.isPlaying);
@@ -81,9 +83,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   function finish(): void {
     if (!running) return;
     running = false; finished = true; endAt = ticks(); resetInput();
-    const tape = replays.finish(`${cleared} patched · ${score} points`);
+    const tape = replays.finish(`${cleared} patched · ${shownScore().toFixed(2)} points/minute`);
     // Freeplay is a sandbox and keeps no history.
-    if (!replays.isPlaying && liveSettings.mode !== 'create') store.addHistory(historyKey(), { score, cleared, torn, gusts, moves, tokens, duration: Math.max(0, endAt - startAt),
+    if (!replays.isPlaying && liveSettings.mode !== 'create') store.addHistory(historyKey(), { scoreVersion: 2, score: shownScore(), points: score, cleared, torn, gusts, moves, tokens, duration: Math.max(0, endAt - startAt),
       ...(tape ? { replayAt: tape.at, replayId: tape.runId ?? '' } : {}) });
   }
   function gust(now: number, automatic = false): void {
@@ -231,7 +233,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   session.button('Start', () => { if (running) { replays.command('stop'); finish(); } else start(); }, { variant: 'primary', label: () => running ? 'Stop' : 'Start', disabled: () => replays?.isPlaying ?? false });
   pause.install(panel, () => running);
   panel.clock(() => running || finished ? { label: 'Time', ms: Math.max(0, (running ? ticks() : endAt) - startAt) } : null);
-  panel.score('Patching').stats(['', 'Now'], () => [['Points', String(score)]]);
+  panel.score('Patching').stats(['', 'Now'], () => [['Points / minute', shownScore().toFixed(2)]]);
   // The board's text can be copied in any mode, and pasted, dealt anew or painted while playing in Freeplay.
   const createOnly = () => settings.mode !== 'create';
   const editing = () => !creating() || !view.ready(ticks()) || pause.paused || replays.isPlaying;
@@ -280,9 +282,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   gameSettings.hint(() => 'Difficulty stays fixed during practice. Each completed or torn board is followed by a new one.');
   panel.settings.group('Accuracy notes').hint(() => 'Board generation, connections, grommets and raw points follow the game rules. Wind intervals use YPPedia aligned highest to highest, with 75 s for the remaining lower levels. Live rating thresholds and supplied board seeds are unavailable. See docs/PATCHING.md for assumptions and open questions.');
   panel.controls('patching', [...keyBindings, ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey }))]);
-  panel.results(() => finished && liveSettings.mode !== 'create' ? { title: 'Patching practice complete', rows: [['Points', String(score)], ['Boards patched', String(cleared)], ['Boards torn', String(torn)], ['Moves', String(moves)], ['Maneuver tokens', String(tokens)]] } : null);
-  historyGroup(panel, () => store.history(historyKey()), [
-    { label: 'Points', value: game => String(game.score) }, { label: 'Patched', value: game => String(game.cleared) }, { label: 'Torn', value: game => String(game.torn) },
+  panel.results(() => finished && liveSettings.mode !== 'create' ? { title: 'Patching practice complete', rows: [['Points / minute', shownScore().toFixed(2)], ['Boards patched', String(cleared)], ['Boards torn', String(torn)], ['Moves', String(moves)], ['Maneuver tokens', String(tokens)]] } : null);
+  historyGroup(panel, () => scoreHistory(store.history(historyKey()), g => pointsPerMinute(g.score, Number(g.duration)) * difficultyFactor(settings.difficulty, 10)), [
+    { label: 'Points / minute', value: game => game.score.toFixed(2) }, { label: 'Patched', value: game => String(game.cleared) }, { label: 'Torn', value: game => String(game.torn) },
   ], 'Past sessions', {
     available: game => typeof game.replayAt === 'number' && (replays?.hasPlayableAt(game.replayAt, typeof game.replayId === 'string' ? game.replayId : undefined) ?? false),
     play: game => { if (typeof game.replayAt === 'number') void replays.playAt(game.replayAt, typeof game.replayId === 'string' ? game.replayId : undefined); },

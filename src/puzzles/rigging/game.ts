@@ -1,3 +1,4 @@
+import { difficultyFactor } from '../../core/scoring';
 import { gameFont, gameFontFor } from '../../core/game-text';
 import { Performance } from '../bilging/game';
 import {
@@ -166,7 +167,7 @@ export class RiggingGame {
     return new RiggingBoard(seed, this.settings.difficulty, this.settings.tokens);
   }
   get busy(): boolean { return this.scenes.length > 0; }
-  get efficiency(): number { return this.moves ? this.points / this.moves : 0; }
+  get efficiency(): number { return (this.moves ? this.points / this.moves : 0) * difficultyFactor(this.settings.difficulty); }
   get maneuvers(): number { return this.maneuverCounts.reduce((a, b) => a + b, 0); }
   get levelTarget(): number { return piecesForLevel(this.settings.difficulty); }
   /** Coils on the rope: what the scene in progress shows, else the board's. */

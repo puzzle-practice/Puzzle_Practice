@@ -1,3 +1,4 @@
+import { difficultyFactor, pointsPerMove, scoreHistory } from '../../core/scoring';
 import { drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
@@ -101,7 +102,11 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   let lastMouse: [number, number] = [-1, -1];
   const creating = () => running && liveSettings.create && !!game;
   const duty = dutyDesk(panel, store, 'navigation', 'Navigation', []);
-  const history = () => store.history(settingsKey(settings));
+  const historyFor = (s: NavigationSettings) => scoreHistory(store.history(settingsKey(s)), g => isWerewolf(s.mode) ? g.score : pointsPerMove(g.score, Number(g.stars)) * difficultyFactor(s.difficulty));
+  const shownScore = () => isWerewolf(liveSettings.mode) ? totals().points : pointsPerMove(totals().points, totals().stars) * difficultyFactor(liveSettings.difficulty);
+  const scoreLabel = () => isWerewolf(liveSettings.mode) ? 'Points' : 'Points / move';
+  const scoreText = () => isWerewolf(liveSettings.mode) ? String(shownScore()) : shownScore().toFixed(2);
+  const history = () => historyFor(settings);
   const settingsRings = () => isWerewolf(settings.mode) && settings.extraRing ? 4 : 3;
   /** Every session, board and Freeplay setup starts with the innermost ring selected (selected counts from the outside). */
   const selectInnerRing = (rings = game?.board.rings ?? settingsRings()) => { selected = rings - 1; };
@@ -175,15 +180,15 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const run = totals();
     const performance = isWerewolf(liveSettings.mode) && !liveSettings.create ? rateDenNavigation(run.points, elapsed() / 1000) : LEARNING;
     const report = duty.end({ mode: modeLabel(liveSettings.mode), performance: performance ?? LEARNING, unrated: performance === null,
-      score: { label: 'Points', value: String(run.points) },
+      score: { label: scoreLabel(), value: scoreText() },
       // Werewolf Isle's report shows each constellation as a moon by its chain, one bracket place per
       // chain length: always up to a triple, then on to the longest chain charted. Past a 7-chain there's only the count.
       cleared: isWerewolf(liveSettings.mode) ? [{ label: 'Constellations Charted', inScore: true,
           items: [...charts, 0, 0, 0].slice(0, Math.max(3, charts.length)).map((count, i) => ({ icon: MOONS[i] ?? TEXT, label: `charted in a ${chainName(i + 1).toLowerCase()}`, count })) }] : [] });
-    const tape = replays.finish(`${reason} · ${run.points} points`, report);
+    const tape = replays.finish(`${reason} · ${scoreText()} ${scoreLabel().toLowerCase()}`, report);
     // Freeplay is a sandbox and keeps no history.
     if (!replays.isPlaying && !liveSettings.create) store.addHistory(settingsKey(liveSettings), {
-      score: run.points, constellations: run.constellations, stars: run.stars, moves: run.moves,
+      scoreVersion: 2, score: shownScore(), points: run.points, constellations: run.constellations, stars: run.stars, moves: run.moves,
       chain: longestChain, cascade: longestCascade, boards: board + 1, seconds: elapsed() / 1000, reason, ...duty.fields(report),
       ...(tape ? { replayAt: tape.at, replayId: tape.runId ?? '' } : {}),
     });
@@ -470,7 +475,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     else start(undefined, timerElapsedMs);
   }, { disabled: () => !game || (replays?.isPlaying ?? false) || (keepsTimer() && !timeLeft()) || dealing() || !!pendingStart });
   pause.install(panel, () => running && !replays.isPlaying);
-  panel.score().stats(['', 'Now'], () => [['Points', String(totals().points)]]);
+  panel.score().stats(['', 'Now'], () => [[scoreLabel(), scoreText()]]);
   const disposeMobile = mobileControls(screen, panel, store, () => ({
     active: running && !replays.isPlaying && !pause.paused && !dealing() && !timeUp(),
     settling: scenes.length > 0,
@@ -555,7 +560,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })),
   ]);
   historyGroup(panel, history, [
-    { label: 'Points', value: g => String(g.score) },
+    { label: 'Score', value: g => isWerewolf(settings.mode) ? String(g.score) : g.score.toFixed(2) },
     { label: 'Constellations', value: g => String(g.constellations) },
   ], 'Past games', {
     available: g => typeof g.replayAt === 'number' && (replays?.hasPlayableAt(g.replayAt, typeof g.replayId === 'string' ? g.replayId : undefined) ?? false),
@@ -563,9 +568,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   });
   panel.results(() => finished && !running && !hold.holding && game && !liveSettings.create ? {
     title: 'Navigation results', report: duty.last,
-    averages: duty.averages(store.sessionHistory(settingsKey(liveSettings)), { scoreLabel: 'Points' }),
-    recent: duty.recent(store.history(settingsKey(liveSettings)), { scoreLabel: 'Points' }),
-    rows: [['Points', String(totals().points)],
+    averages: duty.averages(scoreHistory(store.sessionHistory(settingsKey(liveSettings)), g => isWerewolf(liveSettings.mode) ? g.score : pointsPerMove(g.score, Number(g.stars)) * difficultyFactor(liveSettings.difficulty)), { scoreLabel: scoreLabel() }),
+    recent: duty.recent(historyFor(liveSettings), { scoreLabel: scoreLabel() }),
+    rows: [[scoreLabel(), scoreText()],
       ...(board ? [['Boards', String(board + 1)]] : []),
       ['Stars dropped', String(totals().stars)], ['Ring rotations', String(totals().moves)], ['Longest chain', chainName(longestChain)], ['Longest cascade', chainName(longestCascade)], ['Time', `${(elapsed()/1000).toFixed(2)}s`]],
   } : null);

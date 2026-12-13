@@ -25,7 +25,7 @@ A note says when the board could not come from the game: a hole whose squares ar
 
 ## Known assumptions and practice differences
 
-1. **Session length and score.** The game's duty has no clock and its duty score isn't shown. Here a ship session is two minutes (or Unlimited), scored by the holes' points, and reports show Learning.
+1. **Session length and score.** The game's duty has no clock and its duty score isn't shown. Here a ship session is two minutes (or Unlimited), scored by points per placed piece: covered squares minus squares reopened by neglect, plus hole bonuses and the masterpiece streak. There is no difficulty multiplier; reports show Learning.
 2. **Difficulty stays fixed.** The next board keeps the chosen difficulty instead of following the game's promotion.
 3. **Tokens are forced on for practice**, with no wanted shape. The ship's maneuver and the other stations aren't simulated, and a masterpiece counting twice is read from its "Double Bonus!" message.
 4. **Token look.** The game's own token animations are blank images, so a handed-over token is drawn from the plank quarters and flies off to the right over one second. Where the masterpiece streak number sits beside the rating is approximated.

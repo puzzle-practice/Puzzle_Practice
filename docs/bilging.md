@@ -18,6 +18,8 @@ The arrow keys move the two-piece cursor and Space swaps the pieces under it. Po
 - The level-up target is 100, 300, … 1900 points at difficulty 0–9. The stars bar fills as moves score; when it fills, "Great work!" shows and a fresh board is dealt.
 - Pieces rise at 85.7 ms per row. Clears fade over 250 ms, the pufferfish animation lasts 1,175 ms with its burst at 450 ms, and crabs scuttle off the nearer side.
 
+The session score and recent-performance indicator multiply points per move by `(difficulty + 1) / 10`. Raw points and board progress keep their original values.
+
 ## Freeplay mode
 
 Freeplay is a sandbox for building a position to show someone. Start, then hold 1–7 (a colour), 8 (puffer), 9 (crab) or 0 (jellyfish) over the board to paint, or select a palette piece and left-click or drag. Scroll cycles the piece under the pointer, and "Token on colours" adds a token's lower or upper half to painted colours. Fill board, Generate (deals and copies a new board) and Paste work while Freeplay is running; Copy works in any mode, so a board from Normal can be pasted into Freeplay. Board codes start with B.

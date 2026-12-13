@@ -19,6 +19,8 @@ Drag a piece along any of its three ropes and let go to slide the whole rope; a 
 - With tokens on, a fifth of new coloured pieces carry a maneuver shape from the selected pool. A pull activates the shapes it took for the next pull, shown round the next pulley. Pulling an activated shape again completes it.
 - The level meter fills with pieces pulled: 20 at difficulty 0 and 27 × (difficulty + 1) above it. When it fills, "Board cleared!" shows and a fresh board is dealt.
 
+The session score and recent-performance indicator multiply points per move by `(difficulty + 1) / 10`. Raw points and board progress keep their original values.
+
 ## Freeplay mode
 
 Freeplay mirrors Distilling's Freeplay mode. It is a sandbox: it never deals a new board or ends by itself, ignores the timer and keeps no history.

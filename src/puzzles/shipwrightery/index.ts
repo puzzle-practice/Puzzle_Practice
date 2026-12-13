@@ -1,3 +1,4 @@
+import { completionScore, scoreHistory } from '../../core/scoring';
 import { artworkCanvas, drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
@@ -92,6 +93,7 @@ export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplay
   const board = () => session?.board ?? preview;
   const running = () => !!session && !session.finished;
   const format = (n: number) => n.toFixed(2);
+  const shownScore = () => session ? completionScore(session.score, session.board.completed, 20, !session.create && (saved || session.finished)) : 0;
   const average = () => session && session.board.completed ? session.score / session.board.completed : 0;
 
   function flagY(now: number): number {
@@ -121,7 +123,7 @@ export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplay
     const tape = replays.finish(result);
     // Freeplay is a sandbox and keeps no history.
     if (!replays.isPlaying && !session.create) store.addHistory(historyKey(), {
-      score: session.score, average: average(), patterns: session.board.completed,
+      scoreVersion: 2, score: shownScore(), points: session.score, average: average(), patterns: session.board.completed,
       swaps: session.swaps, combo: session.bestCombo, gold: session.goldUsed, lost: session.lost, result,
       ...(tape ? { replayAt: tape.at, replayId: tape.runId ?? '' } : {}),
     });
@@ -435,7 +437,7 @@ export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplay
   panel.clock(() => !session || session.finished || !Number.isFinite(session.deadline) ? null : { label: session.overtime ? 'Overtime' : 'Until tide',
     ms: Math.max(0, session.deadline - ticks()), countdown: true,
     warn: session.warning > 0 || session.overtime });
-  panel.score().stats(['', 'Now'], () => [['Points', String(session?.score ?? 0)]]);
+  panel.score().stats(['', 'Now'], () => [['Points', format(shownScore())]]);
   // The board's text can be copied in any mode, and pasted, dealt anew or painted while playing in Freeplay.
   const createOnly = () => mode !== 'create';
   const editing = () => !creating() || !session?.canAct(ticks()) || held >= 0 || pause.paused || !!replays?.isPlaying;
@@ -547,12 +549,12 @@ export default (async ({ screen, panel, store, input, ticks: rawTicks, setReplay
   panel.controls('shipwrightery', PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })));
   panel.settings.group('Rules').hint(() => 'The tide takes 75 seconds. Each placement resets it; at 20 patterns, finish your combo during 15 seconds of overtime. Tutorial: three patterns, no tide and two seconds of overtime. Gold is fixed and matches any material.');
   panel.settings.group('Scoring').hint(() => 'Pattern points and combo multipliers follow the game. Points / pattern is the raw average. Ocean-wide ratings and difficulty adjustments are unavailable; no estimated rating is assigned.');
-  historyGroup(panel, () => store.history(historyKey()), [
-    { label: 'Points', value: g => String(g.score) }, { label: '/ pattern', value: g => format(Number(g.average)) },
+  historyGroup(panel, () => scoreHistory(store.history(historyKey()), g => completionScore(g.score, Number(g.patterns), 20, true)), [
+    { label: 'Points', value: g => format(g.score) }, { label: '/ pattern', value: g => format(Number(g.average)) },
     { label: 'Combo', value: g => String(g.combo) }, { label: 'Result', value: g => String(g.result) },
   ], 'Past games', undefined, false);
   panel.results(() => !saved || hold.holding ? null : { title: outcome, rows: [
-    ['Points', String(session?.score ?? 0)], ['Points / pattern', format(average())],
+    ['Points', format(shownScore())], ['Points / pattern', format(average())],
     ['Patterns placed', String(board().completed)], ['Best combo', String(session?.bestCombo ?? 0)], ['Swaps', String(session?.swaps ?? 0)],
   ] });
   replays = new ReplayRecorder('shipwrightery', store, panel, ticks, tape => {

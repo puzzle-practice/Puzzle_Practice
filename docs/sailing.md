@@ -4,6 +4,8 @@ Open `#/sailing`. Choose difficulty **0–9** (one through ten stars) and tokens
 
 Left/right move the falling pair. Up rotates counterclockwise, down clockwise, and holding Space accelerates the current pair without preventing movement or rotation. Each new pair starts at normal speed; release and press Space again to accelerate it. Escape pauses. Keys are configurable. There are also buttons, optional timed sessions, an optional landing preview, saved results, and portable replays.
 
+The session score and recent-performance indicator multiply points per move by `(difficulty + 1) / 10`. Raw points and board progress keep their original values.
+
 ## Freeplay mode
 
 Choose **Freeplay**, then **Start** to edit a saved draft without gravity or automatic clears.

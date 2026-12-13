@@ -1,3 +1,4 @@
+import { difficultyFactor, scoreHistory } from '../../core/scoring';
 import { drawImage, paintArtwork, artworkRevision } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
@@ -70,7 +71,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   const elapsed=()=>Math.min(timerMs()||Infinity,Math.max(0,(running?ticks():endAt)-startAt));
   const hold=new EndHold(ticks);
   const save=()=>store.set('settings',settings);
-  const history=()=>store.history(settingsKey(settings));
+  const history=()=>scoreHistory(store.history(settingsKey(settings)), g => g.score * difficultyFactor(settings.difficulty));
   const queue=(action:string)=>{if(running&&!timeUp&&!pause.paused&&!replays.isPlaying)commands.push(action);};
   const resetInput=()=>{held.clear();repeats.clear();};
   const key=(name:string,id:string,fallback:string)=>keyMatches(name,'bilging',id,fallback);
@@ -102,7 +103,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     const tape=replays.finish(`${reason} · ${game.efficiency.toFixed(2)} points/swap`,report);
     // Freeplay is a sandbox and keeps no history.
     if(!replays.isPlaying&&liveSettings.mode!=='create')store.addHistory(settingsKey(liveSettings),{
-      score:game.efficiency,points:game.points,moves:game.moves,levels:game.levels,crabs:game.crabs,
+      scoreVersion:2,score:game.efficiency,points:game.points,moves:game.moves,levels:game.levels,crabs:game.crabs,
       chain:game.longestChain,tokens:game.tokens,seconds:elapsed()/1000,...duty.fields(report),
       ...(tape?{replayAt:tape.at,replayId:tape.runId??''}:{})});
   }
@@ -125,7 +126,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   function draw(now:number):void {
     screen.blit(images.get('background'),0,0);
     drawBoard(ctx,images,game,running&&!timeUp&&!pause.paused,altArt);
-    const performance=indicatorStep(game.performance.value,liveSettings.indicatorMax);
+    const performance=indicatorStep(game.performance.value * difficultyFactor(liveSettings.difficulty),liveSettings.indicatorMax);
     const level=Math.round(performance/20*6);
     const frame=performance?Math.floor(now/(1000/(20*performance/20)))%7:0;
     drawImage(ctx, images.get(`feedback${level}`),frame*43,0,43,43,383,544,43,43);

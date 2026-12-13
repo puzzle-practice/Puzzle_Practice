@@ -33,6 +33,20 @@ The starting board and refill sequence use the game's seeded random generator an
 including the opening discarded shuttle. Sparkles appear in four corners and lose one corner
 after each completed batten. The visible rules for levels five through eight are identical.
 
+## Practice score
+
+Each clear step scores `threads × chain × (1 + groups) / 2`. Groups are separate connected
+regions clearing together, even when they share a colour. A step clearing all four colours
+(Unbeweavable) receives another ×2 on that step only. Looming Large has no separate bonus.
+The chain starts at one for each batten. These rules follow the supplied worked examples;
+the first example session totals 1,027 points.
+
+The score is the accumulated points, with no move or time divisor and no difficulty multiplier.
+When a bolt ends below its group target, its score is projected as `points / groups × target`.
+Empty bolts score zero. Freeplay keeps raw points and no history. Earlier group-count histories
+remain stored separately because their totals cannot reconstruct points from individual clears.
+Sparkly threads currently receive only their ordinary thread point; their extra value is unverified.
+
 ## Presentation and timing
 
 The loom, reed sheets, shuttle, threads, sparkles, bolt and sounds use the game's artwork and audio.
@@ -60,10 +74,11 @@ Freeplay mode is a sandbox for showing a setup to someone else. Choose Freeplay 
    contains the local generation rules above. Whether supplied draws always follow exactly that
    distribution is unverified. Offline practice uses the visible local rules without simulated
    delivery delays. A sample of actual shuttle draws at several difficulties would help validate this.
-2. **Scoring:** the complete points formula, chain and large-group bonuses, sparkly-thread value,
-   booch penalty, labor quality and performance-rating thresholds are unavailable in the visible
-   board rules. Practice reports actual groups, threads and chains; it does not invent game points
-   or claim an authentic performance rating. Known scoring examples would help resolve this.
+2. **Scoring:** the installed test client (build `20261211153607`) exposes group sizes, colours,
+   sparkles and chain steps, but no points formula was found in its weaving board, utilities or
+   controller. The practice formula above comes from supplied worked examples. Sparkly-thread
+   bonuses, any additional booch penalty, labor quality and performance thresholds remain
+   unverified; no authentic performance rating is claimed.
 3. **Difficulty mapping:** the exact skill/rank thresholds that select levels 0–8, and any hidden
    differences between levels 5–8, are unverified. The selector uses numeric levels and the known
    mechanical differences. Difficulty stays fixed by the user's practice choice.
