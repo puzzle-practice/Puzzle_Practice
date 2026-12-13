@@ -144,8 +144,9 @@ const DEFAULT_CONFIG: Config = {
 /** What a replay recorded before ship carpentry existed played as. */
 const LAIR_ONLY = { ship: false, difficulty: 5, tokens: 0 };
 
-/** Keys from the simulator's keybinds.yaml: flip, rotate anticlockwise, clockwise, toolbox 1-3, place. */
-const KEYS = { flip: 'space', ccw: 'x', cw: 'c', slots: ['1', '2', '3'], place: 'z' };
+/** Default keyboard controls; older recordings retain the original flip/place mapping. */
+const KEYS = { flip: 'z', ccw: 'x', cw: 'c', slots: ['1', '2', '3'], place: 'space' };
+const LEGACY_KEYS = { ...KEYS, flip: 'space', place: 'z' };
 /** Freeplay mode: keys held over a hole's box cut squares open or close them with wood. */
 const PAINT_KEYS = [{ id: 'cut', label: 'Cut hole squares (Freeplay)', defaultKey: 'q', open: true }, { id: 'wood', label: 'Fill squares with wood (Freeplay)', defaultKey: 'w', open: false }];
 /** The toolbox choices in Freeplay: each plank with its grain across or along as dealt, and the putty. */
@@ -299,7 +300,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   // Replays through simulator version 2 applied the final pointer position before queued releases;
   // Freeplay replays before version 6 still had neglect and a toolbox that dealt new planks.
   let legacyPointerOrder = false;
-  let inputVersion = 7;
+  let inputVersion = 8;
   const sessionTime = () => (config.unlimited || config.create ? SESSION_LONG : SESSION_SHORT);
   /** Freeplay mode: the palette choice a left click paints (recorded, so replays click the same way), the key held, and pasted-text errors. */
   let paletteOpen: boolean | null = null, paintWith: boolean | null = null, painting = false, pasteNote = '';
@@ -339,7 +340,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     meterAt = timePassed;
   }
 
-  function startSession(version = 7): void {
+  function startSession(version = 8): void {
     inputVersion = version;
     legacyPointerOrder = version <= 2;
     stats = newStats();
@@ -508,13 +509,14 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
         game.pointerUp(event.button, timePassed);
       } else if (event.type === 'keydown') {
         const k = event.key;
-        if (keyMatches(k, 'vampire-carp', 'flip', KEYS.flip)) game.flip();
+        const keys = inputVersion < 8 ? LEGACY_KEYS : KEYS;
+        if (keyMatches(k, 'vampire-carp', 'flip', keys.flip)) game.flip();
         else if (keyMatches(k, 'vampire-carp', 'rotateLeft', KEYS.ccw)) game.rotate(false);
         else if (keyMatches(k, 'vampire-carp', 'rotateRight', KEYS.cw)) game.rotate(true);
         else if (KEYS.slots.some((key, i) => keyMatches(k, 'vampire-carp', `piece${i + 1}`, key))) {
           game.keyPick(KEYS.slots.findIndex((key, i) => keyMatches(k, 'vampire-carp', `piece${i + 1}`, key)));
         }
-        else if (keyMatches(k, 'vampire-carp', 'place', KEYS.place) && inView(mx, my)) game.placeKey(mx, my, timePassed);
+        else if (keyMatches(k, 'vampire-carp', 'place', keys.place) && inView(mx, my)) game.placeKey(mx, my, timePassed);
       }
     }
     if (!legacyPointerOrder) movePointer(mx, my);
@@ -832,11 +834,11 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   const session = panel.session();
   panel.controls('vampire-carp', [
     { id: 'pause', label: 'Pause / resume', defaultKey: 'Escape' },
-    { id: 'flip', label: 'Flip piece', defaultKey: 'Space' },
+    { id: 'flip', label: 'Flip piece', defaultKey: 'Z' },
     { id: 'rotateLeft', label: 'Rotate anticlockwise', defaultKey: 'X' },
     { id: 'rotateRight', label: 'Rotate clockwise', defaultKey: 'C' },
     ...[1,2,3].map((n) => ({ id: `piece${n}`, label: `Select piece ${n}`, defaultKey: String(n) })),
-    { id: 'place', label: 'Place piece', defaultKey: 'Z' },
+    { id: 'place', label: 'Place piece', defaultKey: 'Space' },
     ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })),
   ]);
   session.select(
@@ -1133,7 +1135,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   // Version 2 added ship carpentry; version 1 replays are all the Vampire Lair's.
   const replaySettingsCodec: ReplaySettingsCodec = {
     currentVersion: 2,
-    simulatorVersion: 7,
+    simulatorVersion: 8,
     migrate: (version, value) => {
       if ((version !== 1 && version !== 2) || !value || typeof value !== 'object') return null;
       const wrapper = value as Record<string, unknown>;

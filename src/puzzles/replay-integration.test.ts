@@ -924,10 +924,22 @@ describe('Carpentry pickup input', () => {
   it.each([false, true])('routes the place key directly to the controller action (ship: %s)', async ship => {
     const { game, pos, step, instance } = await placedPlank(ship);
     const plank = game.tentative!.sprite, tool = game.tools[game.selected];
-    step(pos, [{ type: 'keydown', key: 'z' }, { type: 'keyup', key: 'z' }]);
+    step(pos, [{ type: 'keydown', key: 'space' }, { type: 'keyup', key: 'space' }]);
     expect(game.held).toBe(tool);
     expect(plank.state).toBe(5);
     expect(game.tentativeAt).toBeNull();
+    instance.dispose?.();
+  });
+
+  it.each([false, true])('uses Z to flip the held plank (ship: %s)', async ship => {
+    const { game, pos, step, instance } = await placedPlank(ship);
+    step(pos, [{ type: 'mousedown', button: 1, pos }, { type: 'mouseup', button: 1, pos }]);
+    const plank = game.held!;
+    const before = plank.piece.cells();
+    step(pos, [{ type: 'keydown', key: 'z' }, { type: 'keyup', key: 'z' }]);
+    expect(game.held).toBe(plank);
+    expect(game.stats.flips).toBe(1);
+    expect(plank.piece.cells()).toEqual(before.map(([x, y]) => [x === 0 ? 0 : -x, y]));
     instance.dispose?.();
   });
 
@@ -937,7 +949,7 @@ describe('Carpentry pickup input', () => {
     step([pos[0] + CARP_CELL, pos[1]], [{ type: 'mouseup', button: 1, pos }]);
     expect(game.held).not.toBeNull();
     const tape = recorder.finish('Pickup regression')!;
-    expect(tape.simulatorVersion).toBe(7);
+    expect(tape.simulatorVersion).toBe(8);
     buttons.get('Play::Start')!(); // Stop the live session before playback.
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
     expect(await recorder.playAt(tape.at, tape.runId)).toBe(true);
