@@ -1,3 +1,4 @@
+import { drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { SoundBank } from '../../core/audio';
@@ -38,9 +39,11 @@ const keyBindings = [
   { id: 'pause', label: 'Pause', defaultKey: 'escape' },
 ];
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
   const pause = new SessionPause(rawTicks, rawReplayTime), { ticks } = pause;
-  const images = await Images.load(import.meta.glob<string>('./media/*.png', { eager: true, query: '?url', import: 'default' }));
+  const images = await Images.load(import.meta.glob<string>('./media/*.png', { eager: true, query: '?url', import: 'default' }), upscaledUrls);
   await loadGameFont();
   let replays!: ReplayRecorder;
   const sounds = new SoundBank(import.meta.glob<string>('./sounds/*.mp3', { eager: true, query: '?url', import: 'default' }), () => replays?.isSeeking ?? false);
@@ -250,7 +253,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const icon = document.createElement('canvas');
     icon.width = icon.height = 56;
     icon.setAttribute('aria-hidden', 'true');
-    icon.getContext('2d')!.drawImage(images.get(SPRITES[type]), 0, 0, 56, 56, 0, 0, 56, 56);
+    paintArtwork(icon, 56, 56, c => drawImage(c, images.get(SPRITES[type]), 0, 0, 56, 56, 0, 0, 56, 56));
     button.append(icon, document.createTextNode(`${n + 1} · ${PIECE_NAMES[type]}`));
     button.addEventListener('click', () => { record(`palette:${paletteType === type ? -1 : type}`); panel.used(); });
     panel.addSync(() => {

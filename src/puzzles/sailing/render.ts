@@ -1,3 +1,4 @@
+import { drawImage } from '../../core/artwork';
 import type { Images } from '../../core/assets';
 import { EMPTY, WIDTH, HEIGHT, colour, bonus, shape, targetCells } from './board';
 import { SailingGame, pairCells } from './game';
@@ -9,9 +10,9 @@ export type SailingImages=Pick<Images,'get'>;
 export function drawPiece(ctx:CanvasRenderingContext2D,images:SailingImages,p:number,x:number,y:number,tile?:number,alpha=1):void {
   if(p===EMPTY)return;
   ctx.save();ctx.globalAlpha=alpha;
-  ctx.drawImage(images.get(`piece_${['rope','water','wind'][colour(p)]}`),(tile??p%8)*CELL,0,CELL,CELL,x,y,CELL,CELL);
+  drawImage(ctx, images.get(`piece_${['rope','water','wind'][colour(p)]}`),(tile??p%8)*CELL,0,CELL,CELL,x,y,CELL,CELL);
   const token=bonus(p);
-  if(token)ctx.drawImage(images.get('bonus'),token*CELL,0,CELL,CELL,x,y,CELL,CELL);
+  if(token)drawImage(ctx, images.get('bonus'),token*CELL,0,CELL,CELL,x,y,CELL,CELL);
   ctx.restore();
 }
 
@@ -23,7 +24,7 @@ export function drawBoard(ctx:CanvasRenderingContext2D,images:SailingImages,game
   ctx.save();ctx.beginPath();ctx.rect(LEFT,TOP,WIDTH*CELL,HEIGHT*CELL);ctx.clip();
   for(const t of scene.targets.filter(t=>t.enabled)){
     const width=shape(t)[0].length;
-    for(let x=0;x<width;x++)ctx.drawImage(images.get('platform'),(x===0?0:x===width-1?2:1)*CELL,0,CELL,4,LEFT+(t.x+x)*CELL,TOP+(t.y+1)*CELL-1,CELL,4);
+    for(let x=0;x<width;x++)drawImage(ctx, images.get('platform'),(x===0?0:x===width-1?2:1)*CELL,0,CELL,4,LEFT+(t.x+x)*CELL,TOP+(t.y+1)*CELL-1,CELL,4);
   }
   if(showLanding&&game.active&&!game.scenes.length)for(const c of game.landing())piece(c.piece,LEFT+c.x*CELL,TOP+c.y*CELL,undefined,0.22);
   for(let y=0;y<HEIGHT;y++)for(let x=0;x<WIDTH;x++){
@@ -41,7 +42,7 @@ export function drawBoard(ctx:CanvasRenderingContext2D,images:SailingImages,game
   if(game.active&&!game.scenes.length)for(const c of pairCells(game.active))piece(c.piece,LEFT+c.x*CELL,TOP+c.y*CELL+Math.trunc(Math.fround(game.active.fraction*CELL)));
   for(const effect of game.effects)for(const spark of clearSparks(effect)){
     ctx.save();ctx.globalAlpha=spark.alpha;
-    ctx.drawImage(images.get(`glow_${['rope','water','wind'][colour(spark.piece)]}`),LEFT+spark.x,TOP+spark.y);
+    drawImage(ctx, images.get(`glow_${['rope','water','wind'][colour(spark.piece)]}`),LEFT+spark.x,TOP+spark.y);
     ctx.restore();
   }
   ctx.restore();

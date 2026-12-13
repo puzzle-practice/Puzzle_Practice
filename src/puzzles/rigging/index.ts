@@ -1,3 +1,4 @@
+import { drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { drawGameText, drawPauseLabel, floatAt, gameLineHeight, loadGameFont, FLOAT_MS, TEXT_WHITE } from '../../core/game-text';
@@ -38,9 +39,11 @@ const KEYS=[{id:'nw',label:'Up-left',defaultKey:'w'},{id:'ne',label:'Up-right',d
 const ROPE_SOUNDS=['rope_1','rope_2','rope_3','rope_4','rope_5'];
 const validSeed=(s:unknown):s is number=>Number.isInteger(s)&&Number(s)>=0&&Number(s)<=0xffffffff;
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:rawReplayTime}) => {
   const pause=new SessionPause(rawTicks,rawReplayTime), {ticks,setReplayTime}=pause;
-  const [images]=await Promise.all([Images.load(import.meta.glob<string>('./media/*.png',{eager:true,query:'?url',import:'default'})),loadGameFont()]);
+  const [images]=await Promise.all([Images.load(import.meta.glob<string>('./media/*.png',{eager:true,query:'?url',import:'default'}), upscaledUrls),loadGameFont()]);
   let replays!: ReplayRecorder;
   const sounds=new SoundBank(import.meta.glob<string>('./sounds/*.mp3',{eager:true,query:'?url',import:'default'}),()=>replays?.isSeeking??false);
   let settings=readSettings(store.get('settings',DEFAULT_SETTINGS))??{...DEFAULT_SETTINGS};
@@ -124,11 +127,11 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     drawBoard(ctx,images,game,live,now,glowSince);
     if(!game.busy&&game.board.potential.size)drawActivated(ctx,images,[...game.board.potential].sort(),game.board.nextPulley);
     drawCoils(ctx,images,game,live&&!game.busy&&game.board.skipsRemaining<=1&&game.board.cache>0,now);
-    ctx.drawImage(images.get('title'),158,8);
+    drawImage(ctx, images.get('title'),158,8);
     const performance=indicatorStep(game.performance.value,liveSettings.indicatorMax);
     const level=Math.round(performance/20*6);
     const frame=performance?Math.floor(now/(1000/(20*performance/20)))%7:0;
-    ctx.drawImage(images.get(`feedback${level}`),frame*42,0,42,42,400,10,42,42);
+    drawImage(ctx, images.get(`feedback${level}`),frame*42,0,42,42,400,10,42,42);
     // Progress toward the level-up: pieces pulled against the level's target.
     const filled=Math.min(1,game.levelPieces/game.levelTarget);
     ctx.fillStyle='rgba(16,36,58,.75)';ctx.fillRect(356,540,72,12);
@@ -258,7 +261,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     button.type='button';button.className='panel-button';
     const icon=document.createElement('canvas');
     icon.width=icon.height=PIECE;icon.setAttribute('aria-hidden','true');
-    drawPiece(icon.getContext('2d')!,images,piece,PIECE/2,PIECE/2);
+    paintArtwork(icon,PIECE,PIECE,c=>drawPiece(c,images,piece,PIECE/2,PIECE/2));
     button.append(icon,document.createTextNode(i<10?`${(i+1)%10} · ${PIECE_NAMES[i]}`:PIECE_NAMES[i]));
     button.addEventListener('click',()=>{palettePiece=palettePiece===piece?null:piece;paletteShape=null;panel.used();});
     panel.addSync(()=>{button.disabled=!creating();button.setAttribute('aria-pressed',String(palettePiece===piece));});
@@ -273,7 +276,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     button.type='button';button.className='panel-button';
     const icon=document.createElement('canvas');
     icon.width=icon.height=PIECE;icon.setAttribute('aria-hidden','true');
-    if(value)icon.getContext('2d')!.drawImage(images.get('bonus'),value*PIECE,0,PIECE,PIECE,0,0,PIECE,PIECE);
+    paintArtwork(icon,PIECE,PIECE,c=>{if(value)drawImage(c,images.get('bonus'),value*PIECE,0,PIECE,PIECE,0,0,PIECE,PIECE);});
     button.append(icon,document.createTextNode(label));
     button.addEventListener('click',()=>{paletteShape=paletteShape===value?null:value;palettePiece=null;panel.used();});
     panel.addSync(()=>{button.disabled=!creating();button.setAttribute('aria-pressed',String(paletteShape===value));});

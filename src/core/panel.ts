@@ -28,6 +28,7 @@ import { showsDutyReport, type DutyReport } from './duty/report';
 import { foldTable, pirateSettings, renderReport } from './duty/view';
 import { Store } from './storage';
 import { extraRatings } from './duty/ratings';
+import { getPuzzleSize, migrateDisplayPreferences, PUZZLE_SIZES, setPuzzleSize, setUpscaledPieces, upscaledPieces } from './display-preferences';
 import { fillStatCell, type StatRows } from './stat-cell';
 
 type Get<T> = () => T;
@@ -280,7 +281,11 @@ export class Panel {
     this.live = new Page(this, live);
     live.append(this.clockCard);
     pirateSettings(this.globalSettings);
-    this.globalSettings.group('Display').toggle('Extra Ratings', extraRatings, (on) => {
+    migrateDisplayPreferences();
+    this.globalSettings.group('Display')
+      .toggle('Upscaled pieces', upscaledPieces, setUpscaledPieces, { keepsSession: true })
+      .select('Puzzle size', PUZZLE_SIZES, getPuzzleSize, setPuzzleSize)
+      .toggle('Extra Ratings', extraRatings, (on) => {
       this.preferences.set('extraRatings', on);
       if (this.viewing) this.showReport(this.viewing, this.viewerAverages, this.viewerRecent);
     }, { title: 'Allow ratings above Frenetic in Foraging and Vampire Carpentry.' }).toggle('Hide timer', () => this.hideTimer, (on) => {

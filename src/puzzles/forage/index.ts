@@ -1,3 +1,4 @@
+import { drawImage, paintArtwork } from '../../core/artwork';
 // Forage, recreated from the Puzzle Pirates game (duty/forage, build 20260909165753): the rules are
 // in board.ts and engine.ts, and this file is ForagePanel and ForageBoardView with their helper
 // classes: the game's art, sounds and timings, the cursor, crates glowing and sparkling, cleared
@@ -178,10 +179,12 @@ interface Timed {
   start: number;
 }
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
-  const [images] = await Promise.all([Images.load(imageUrls), loadGameFont()]);
+  const [images] = await Promise.all([Images.load(imageUrls, upscaledUrls), loadGameFont()]);
   const img = (name: string) => images.get(name);
   const rng = new Random();
   /** The pieces' flight paths in and out, seeded per session so a replay's intros last as long. */
@@ -910,19 +913,20 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const icon = document.createElement('canvas');
     icon.width = icon.height = CELL;
     icon.setAttribute('aria-hidden', 'true');
-    const iconCtx = icon.getContext('2d')!;
+    paintArtwork(icon, CELL, CELL, iconCtx => {
     const crate = CRATE_PAINT.indexOf(paint);
     if (crate >= 0) {
       const { width, height } = CRATE_SIZES[crate], scale = 1 / Math.max(width, height);
       // Freeplay plays on cursed isle boards, so its crates are the cursed ones.
-      iconCtx.drawImage(img(`crate${width}x${height}`), CURSED_TILES[crate] * width * CELL, 0, width * CELL, height * CELL, 0, (CELL - height * CELL * scale) / 2, width * CELL * scale, height * CELL * scale);
-    } else if (paint === 9) iconCtx.drawImage(img('ant'), 0, 0, CELL, CELL, 0, 0, CELL, CELL);
-    else if (paint === MOON_PAINT) iconCtx.drawImage(img('moon_phase'), 45, 45, 90, 90, 0, 0, CELL, CELL);
+      drawImage(iconCtx, img(`crate${width}x${height}`), CURSED_TILES[crate] * width * CELL, 0, width * CELL, height * CELL, 0, (CELL - height * CELL * scale) / 2, width * CELL * scale, height * CELL * scale);
+    } else if (paint === 9) drawImage(iconCtx, img('ant'), 0, 0, CELL, CELL, 0, 0, CELL, CELL);
+    else if (paint === MOON_PAINT) drawImage(iconCtx, img('moon_phase'), 45, 45, 90, 90, 0, 0, CELL, CELL);
     else if (paint === EMPTY_PAINT) {
       iconCtx.strokeStyle = '#8a8a8a';
       iconCtx.setLineDash([4, 3]);
       iconCtx.strokeRect(2.5, 2.5, CELL - 5, CELL - 5);
-    } else iconCtx.drawImage(img('pieces'), paint * CELL, 0, CELL, CELL, 0, 0, CELL, CELL);
+    } else drawImage(iconCtx, img('pieces'), paint * CELL, 0, CELL, CELL, 0, 0, CELL, CELL);
+    });
     button.append(icon, document.createTextNode(i < 10 ? `${(i + 1) % 10} · ${PIECE_NAMES[i]}` : paint === EMPTY_PAINT ? `- · ${PIECE_NAMES[i]}` : PIECE_NAMES[i]));
     button.addEventListener('click', () => { palettePaint = palettePaint === paint ? null : paint; panel.used(); });
     panel.addSync(() => {
@@ -1133,7 +1137,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     ctx.globalAlpha = alpha;
     ctx.translate(Math.trunc(x) + CELL / 2, Math.trunc(y) + CELL / 2);
     ctx.rotate((antFacing(piece) * Math.PI) / 2);
-    ctx.drawImage(img('ant'), frame * CELL, 0, CELL, CELL, -CELL / 2, -CELL / 2, CELL, CELL);
+    drawImage(ctx, img('ant'), frame * CELL, 0, CELL, CELL, -CELL / 2, -CELL / 2, CELL, CELL);
     ctx.restore();
     const [nx, ny] = ANT_NUMBER_AT[antFacing(piece)];
     screen.blit(img('ant_numbers'), x + nx, y + ny, { area: [(antCount(piece) - 1) * 17, 0, 17, 17], alpha: alpha * 255 });
@@ -1161,10 +1165,10 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       const glow = img(`glow_${size === 0 ? 'small' : 'large'}_${fruit ? 'fruit' : 'cursed'}`);
       const off = size === 0 ? -15 : -27;
       ctx.globalAlpha = alpha * glowAlpha(now);
-      ctx.drawImage(glow, x + off, y + off);
+      drawImage(ctx, glow, x + off, y + off);
       ctx.globalAlpha = alpha;
     }
-    ctx.drawImage(img(`crate${width}x${height}`), art * width * CELL, 0, width * CELL, height * CELL, x, y, width * CELL, height * CELL);
+    drawImage(ctx, img(`crate${width}x${height}`), art * width * CELL, 0, width * CELL, height * CELL, x, y, width * CELL, height * CELL);
     const flash = werewolf() ? (size === 0 ? 'sparks_small_chest' : size === 1 ? 'sparks_medium_chest' : 'sparks_big_chest')
       : fruit ? (size === 0 ? 'sparks_small_fruit' : size === 1 ? 'sparks_large_fruit' : art === 0 ? 'sparks_gems' : 'sparks_gold') : null;
     if (flash) {
@@ -1174,7 +1178,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       const frames = Math.floor(sheet.width / fw);
       const frame = Math.floor(now / 50) % (frames * 3);
       const off = werewolf() ? 0 : size === 0 ? -15 : size === 1 ? -27 : 0;
-      if (frame < frames) ctx.drawImage(sheet, frame * fw, 0, fw, fh, x + off, y + off, fw, fh);
+      if (frame < frames) drawImage(ctx, sheet, frame * fw, 0, fw, fh, x + off, y + off, fw, fh);
     }
     ctx.restore();
   }
@@ -1276,8 +1280,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       if (m.facing === 1) {
         ctx.translate(LEFT + bx + 135, 0);
         ctx.scale(-1, 1);
-        ctx.drawImage(sheet, frame * 135, 0, 135, 135, 0, TOP + y, 135, 135);
-      } else ctx.drawImage(sheet, frame * 135, 0, 135, 135, LEFT + bx, TOP + y, 135, 135);
+        drawImage(ctx, sheet, frame * 135, 0, 135, 135, 0, TOP + y, 135, 135);
+      } else drawImage(ctx, sheet, frame * 135, 0, 135, 135, LEFT + bx, TOP + y, 135, 135);
       ctx.restore();
     }
   }

@@ -1,3 +1,4 @@
+import { drawImage, paintArtwork, artworkRevision } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { drawGameText, drawPauseLabel, floatAt, gameFont, gameFontFor, loadGameFont, TEXT_WHITE } from '../../core/game-text';
@@ -48,9 +49,11 @@ const boardCell=([x,y]:Point)=>({x:Math.floor((x-LEFT-CELL/2)/CELL),y:HEIGHT-1-M
 /** The single space under the pointer, for painting (the cursor covers two). */
 const paintCell=([x,y]:Point)=>({x:Math.floor((x-LEFT)/CELL),y:HEIGHT-1-Math.floor((y-TOP)/CELL)});
 
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:rawReplayTime}) => {
   const pause=new SessionPause(rawTicks,rawReplayTime), {ticks,setReplayTime}=pause;
-  const [images]=await Promise.all([Images.load(import.meta.glob<string>('./media/*.png',{eager:true,query:'?url',import:'default'})),loadGameFont()]);
+  const [images]=await Promise.all([Images.load(import.meta.glob<string>('./media/*.png',{eager:true,query:'?url',import:'default'}), upscaledUrls),loadGameFont()]);
   let replays!: ReplayRecorder;
   const sounds=new SoundBank(import.meta.glob<string>('./sounds/*.mp3',{eager:true,query:'?url',import:'default'}),()=>replays?.isSeeking??false);
   let settings=readSettings(store.get('settings',DEFAULT_SETTINGS))??{...DEFAULT_SETTINGS};
@@ -125,7 +128,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     const performance=indicatorStep(game.performance.value,liveSettings.indicatorMax);
     const level=Math.round(performance/20*6);
     const frame=performance?Math.floor(now/(1000/(20*performance/20)))%7:0;
-    ctx.drawImage(images.get(`feedback${level}`),frame*43,0,43,43,383,544,43,43);
+    drawImage(ctx, images.get(`feedback${level}`),frame*43,0,43,43,383,544,43,43);
     // Progress toward the level-up, drawn where the game keeps its stars meter.
     const target=LEVEL_POINTS[liveSettings.difficulty], filled=Math.min(1,Math.max(0,game.levelPoints)/target);
     ctx.fillStyle='rgba(16,36,58,.75)';ctx.fillRect(18,380,62,14);
@@ -135,7 +138,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
       text('Tokens',405,70,12,'#fff3b1',true);
       BONUS_SETS[liveSettings.tokens].forEach((token,i)=>{
         const y=92+i*59;
-        ctx.drawImage(images.get('bonus_background'),0,0,60,50,382,y,46,38);
+        drawImage(ctx, images.get('bonus_background'),0,0,60,50,382,y,46,38);
         drawToken(ctx,images,token,389,y+3,32);
         text(String(game.tokenCounts[token]),405,y+38,12,'#fff3b1',true);
       });
@@ -249,13 +252,12 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     button.type='button';button.className='panel-button';
     const icon=document.createElement('canvas');
     icon.width=icon.height=CELL;icon.setAttribute('aria-hidden','true');
-    const iconCtx=icon.getContext('2d')!;
-    let iconArt:boolean|null=null;
+    let iconArt = '';
     button.append(icon,document.createTextNode(`${(i+1)%10} · ${PIECE_NAMES[i]}`));
     button.addEventListener('click',()=>{palettePiece=palettePiece===piece?null:piece;paletteToken=null;panel.used();});
     panel.addSync(()=>{
       button.disabled=!creating();button.setAttribute('aria-pressed',String(palettePiece===piece));
-      if(iconArt!==altArt){iconArt=altArt;iconCtx.clearRect(0,0,CELL,CELL);drawPiece(iconCtx,images,piece,0,0,1,altArt);}
+      if(iconArt!==`${altArt}:${artworkRevision()}`){iconArt=`${altArt}:${artworkRevision()}`;paintArtwork(icon,CELL,CELL,c=>drawPiece(c,images,piece,0,0,1,altArt));}
     });
     palette.append(button);
   });
@@ -273,9 +275,8 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
     button.type='button';button.className='panel-button';
     const icon=document.createElement('canvas');
     icon.width=icon.height=CELL;icon.setAttribute('aria-hidden','true');
-    const iconCtx=icon.getContext('2d')!;
     // A half's value is also its frame on the token sheet, as drawPiece reads it.
-    if(value)iconCtx.drawImage(images.get('bonus'),value*CELL,0,CELL,CELL,0,0,CELL,CELL);
+    paintArtwork(icon,CELL,CELL,c=>{if(value)drawImage(c,images.get('bonus'),value*CELL,0,CELL,CELL,0,0,CELL,CELL);});
     button.append(icon,document.createTextNode(label));
     button.addEventListener('click',()=>{paletteToken=paletteToken===value?null:value;palettePiece=null;panel.used();});
     panel.addSync(()=>{button.disabled=!creating();button.setAttribute('aria-pressed',String(paletteToken===value));});

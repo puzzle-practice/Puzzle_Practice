@@ -1,3 +1,4 @@
+import { drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { drawGameText, drawPauseLabel, floatAt, gameFont, gameFontFor, gameTextBox, loadGameFont, wrapGameText, FLOAT_MS, TEXT_WHITE, TEXT_YELLOW } from '../../core/game-text';
@@ -35,10 +36,12 @@ const CX = 225, CY = 300;
 const MODES = ['normal', 'ww-test'] as const;
 const RULE_OPTIONS = MODES.map(value => ({ value, label: modeLabel(value) }));
 const MODE_OPTIONS = [...RULE_OPTIONS, { value: 'create' as const, label: 'Freeplay' }, { value: 'tutorial' as const, label: 'Tutorial' }];
+const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
-  const [images] = await Promise.all([Images.load(imageUrls), loadGameFont()]);
+  const [images] = await Promise.all([Images.load(imageUrls, upscaledUrls), loadGameFont()]);
   let replays!: ReplayRecorder;
   const sounds = new SoundBank(soundUrls, () => replays?.isSeeking ?? false);
   const warning = new TimerWarning('gauntlet', () => replays?.isSeeking ?? false);
@@ -279,7 +282,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const sheet = images.get(`star_${COLOURS[colour]}`);
     const tile = (target ? (highlighted ? 24 : 16) : highlighted ? 8 : 0) + ((octant + 2) % 8);
     ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-    ctx.drawImage(sheet, tile*56, 0, 56, 56, Math.trunc(x)-28, Math.trunc(y)-28, 56, 56);
+    drawImage(ctx, sheet, tile*56, 0, 56, 56, Math.trunc(x)-28, Math.trunc(y)-28, 56, 56);
     ctx.restore();
   }
   function draw(now: number): void {
@@ -289,7 +292,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     // The selected ring's highlight: one frame per ring, innermost first; four rings have their own sheet.
     const highlight = rings === 4 ? 414 : 350;
     ctx.save(); ctx.globalAlpha = 0.85;
-    ctx.drawImage(images.get(rings === 4 ? 'werewolf_rings' : 'rings'), (rings - 1 - selected)*highlight, 0, highlight, highlight, CX-highlight/2, CY-highlight/2, highlight, highlight);
+    drawImage(ctx, images.get(rings === 4 ? 'werewolf_rings' : 'rings'), (rings - 1 - selected)*highlight, 0, highlight, highlight, CX-highlight/2, CY-highlight/2, highlight, highlight);
     ctx.restore();
     const scene = dealing() ? undefined : scenes[0] ?? game?.scene();
     const progress = scene?.duration ? Math.min(1, (now-sceneStart)/scene.duration) : 1;
@@ -315,7 +318,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         if (angle === o) star(colour, o, r, lit, false, cleared.has(ring*8+o) ? 1-progress : 1);
         else {
           const [x,y] = position(angle,r);
-          ctx.drawImage(images.get(`star_${COLOURS[colour]}`), ((o+2)%8)*56,0,56,56,x-28,y-28,56,56);
+          drawImage(ctx, images.get(`star_${COLOURS[colour]}`), ((o+2)%8)*56,0,56,56,x-28,y-28,56,56);
         }
       }
     }
@@ -497,7 +500,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     button.type = 'button'; button.className = 'panel-button';
     if (colour >= 0) {
       const icon = document.createElement('canvas'); icon.width = icon.height = 56; icon.setAttribute('aria-hidden', 'true');
-      icon.getContext('2d')!.drawImage(images.get(colour === WILD ? 'star_wild' : `star_${COLOURS[colour]}`), 2 * 56, 0, 56, 56, 0, 0, 56, 56);
+      paintArtwork(icon, 56, 56, c => drawImage(c, images.get(colour === WILD ? 'star_wild' : `star_${COLOURS[colour]}`), 2 * 56, 0, 56, 56, 0, 0, 56, 56));
       button.append(icon);
     }
     button.append(document.createTextNode(`${defaultKey.toUpperCase()} · ${colour === CLEAR ? 'Clear' : colour === WILD ? 'Wild' : COLOUR_NAMES[colour]}`));

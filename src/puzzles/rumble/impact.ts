@@ -1,3 +1,4 @@
+import { artworkCanvas, drawImage } from '../../core/artwork';
 import { STEP_Y, VIEW_W } from './board';
 
 export const IMPACT_MS = 300;
@@ -12,15 +13,12 @@ export function impactTint(elapsed: number): number | null {
 
 /** Preserve the sprite's alpha mask while making a solid yellow highlight. */
 export function impactHighlight(image: HTMLImageElement): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(image, 0, 0);
+  return artworkCanvas(image.width, image.height, ctx => {
+  drawImage(ctx, image, 0, 0);
   ctx.globalCompositeOperation = 'source-in';
   ctx.fillStyle = '#ffff00';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  return canvas;
+  ctx.fillRect(0, 0, image.width, image.height);
+  });
 }
 
 export function drawImpact(ctx: CanvasRenderingContext2D, artwork: CanvasImageSource, highlight: CanvasImageSource,
@@ -31,10 +29,10 @@ export function drawImpact(ctx: CanvasRenderingContext2D, artwork: CanvasImageSo
   const sx = right ? TILE : 0, x = right ? VIEW_W - TILE : 0, y = row * STEP_Y;
   ctx.save();
   ctx.globalAlpha = 1;
-  ctx.drawImage(artwork, sx, 0, TILE, TILE, x, y, TILE, TILE);
+  drawImage(ctx, artwork, sx, 0, TILE, TILE, x, y, TILE, TILE);
   if (tint > 0) {
     ctx.globalAlpha = tint;
-    ctx.drawImage(highlight, sx, 0, TILE, TILE, x, y, TILE, TILE);
+    drawImage(ctx, highlight, sx, 0, TILE, TILE, x, y, TILE, TILE);
   }
   ctx.restore();
 }
