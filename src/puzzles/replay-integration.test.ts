@@ -4219,6 +4219,65 @@ describe('Treasure Haul Create mode', () => {
 });
 
 describe('every puzzle takes over a replay', () => {
+  it.each(['bilging', 'gunning', 'rigging', 'sailing'].flatMap(puzzle => ['blur', 'button', 'escape'].map(source => [puzzle, source])))('%s records the input reset on a live %s pause', async (puzzle, source) => {
+    const store = new Store(puzzle);
+    const { panel, buttons } = panelHarness();
+    let now = 0;
+    const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./' + puzzle + '/index')).default as PuzzleFactory;
+    const input = { mouse: [-1, -1] as [number, number] };
+    const instance = await factory({ screen, input, panel, store, ticks: () => now,
+      setReplayTime: (time: number | null) => { if (time !== null) now = time; } } as unknown as PuzzleContext);
+    const recorder = captured.recorders[0];
+    buttons.get('Play::Start')!();
+    for (let t = 0; t <= 2000; t += 20) {
+      now = t; instance.frame(t === 2000 ? [{ type: 'keydown', key: puzzle === 'rigging' ? 'a' : puzzle === 'sailing' ? 'space' : 'arrowleft' }] : []);
+    }
+    now = 2020;
+    if (source === 'blur') window.dispatchEvent(new Event('blur'));
+    else if (source === 'button') buttons.get('Play::Pause')!();
+    instance.frame(source === 'escape' ? [{ type: 'keydown', key: 'escape' }] : []);
+    now = 7020; buttons.get('Play::Pause')!();
+    for (let t = 7040; t <= 10000; t += 20) { now = t; instance.frame([]); }
+    recorder['stopLive']!(); await replayWrites.idle();
+    const [tape] = await listReplayFiles(puzzle);
+    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await recorder.playAt(tape.at, tape.runId)).toBe(true);
+    perf.mockReturnValue(tape.duration); instance.frame([]);
+    expect(recorder.divergedAt).toBeNull();
+    instance.dispose?.();
+  });
+
+  it.each(['bilging', 'gunning', 'rigging', 'sailing'])('%s keeps held replay controls when the window loses focus', async puzzle => {
+    const store = new Store(puzzle);
+    const { panel, buttons } = panelHarness();
+    let now = 0;
+    const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./' + puzzle + '/index')).default as PuzzleFactory;
+    const input = { mouse: [-1, -1] as [number, number] };
+    const instance = await factory({ screen, input, panel, store, ticks: () => now,
+      setReplayTime: (time: number | null) => { if (time !== null) now = time; } } as unknown as PuzzleContext);
+    const recorder = captured.recorders[0];
+    buttons.get('Play::Start')!();
+    const key = puzzle === 'rigging' ? 'a' : 'arrowleft';
+    for (let t = 0; t <= 6000; t += 20) {
+      now = t;
+      instance.frame(t === 2000 ? [{ type: 'keydown', key }] : t === 4000 ? [{ type: 'keyup', key }] : []);
+    }
+    recorder['stopLive']!(); await replayWrites.idle();
+    const [tape] = await listReplayFiles(puzzle);
+    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await recorder.playAt(tape.at, tape.runId)).toBe(true);
+    perf.mockReturnValue(2200); instance.frame([]);
+    expect(recorder.divergedAt).toBeNull();
+    const before = recorder.fingerprint!();
+    window.dispatchEvent(new Event('blur'));
+    expect(recorder.fingerprint!()).toBe(before);
+    perf.mockReturnValue(6000); instance.frame([]);
+    expect(recorder.divergedAt).toBeNull();
+    instance.dispose?.();
+  });
+
   // Each puzzle with the settings that give it a game long enough to take over at 10 seconds.
   const presets: Record<string, Record<string, unknown>> = {
     alchemistry: {}, bilging: {}, blacksmithing: {}, distilling: { mode: 'Practice' }, forage: { settings: { mode: 'ci', roundSeconds: 60 } },

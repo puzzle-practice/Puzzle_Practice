@@ -47,6 +47,8 @@ export interface GroupOptions extends ControlOptions {
 }
 
 export interface ControlOptions {
+  /** A visual or personal preference can change without abandoning the game or replay. */
+  keepsSession?: boolean;
   /** Greys the control out and ignores it while true. */
   disabled?: Get<boolean>;
   /** Hides the control while true. */
@@ -654,7 +656,7 @@ export class Group {
     syncOptions();
     select.addEventListener('change', () => {
       const option = current?.[Number(select.value)];
-      this.panel.beforeChange(this.element, false, opts.stopsSession);
+      if (!opts.keepsSession) this.panel.beforeChange(this.element, false, opts.stopsSession);
       if (option) set(option.value);
       this.panel.used();
     });

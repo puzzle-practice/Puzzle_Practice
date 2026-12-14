@@ -437,6 +437,7 @@ export class ReplayRecorder {
   private pendingSeek = 0;
   private scrubSeconds: number | null = null;
   private replaySpeed = 1;
+  private hiddenAt: number | null = typeof document !== 'undefined' && document.visibilityState === 'hidden' ? realNow() : null;
   private compressRecording = true;
   private replayStorageError = '';
   /** A video being made of the selected replay: how far it has got, and whether Stop gave it up. */
@@ -591,8 +592,20 @@ export class ReplayRecorder {
     if (ms < 0) this.playback.finishPending = false;
   }
 
-  /** The page is hidden, and may be closing: an open-ended game's recording is saved as it stands. */
-  private readonly hidden = (): void => { if (document.visibilityState === 'hidden') this.checkpoint(); };
+  /** Hidden tabs freeze playback, just as the host freezes live games, while exports keep their own clock. */
+  private readonly hidden = (): void => {
+    const now = realNow();
+    if (document.visibilityState === 'hidden') {
+      this.hiddenAt ??= now;
+      this.checkpoint();
+    } else if (this.hiddenAt !== null) {
+      if (this.playback) {
+        this.playback.lastReal = now;
+        if (this.playback.endedAt !== undefined) this.playback.endedAt += now - this.hiddenAt;
+      }
+      this.hiddenAt = null;
+    }
+  };
 
   /**
    * Saves a copy of an open-ended game's recording so far, so it isn't lost if the page closes before
@@ -663,6 +676,7 @@ export class ReplayRecorder {
     this.previousMouse = [...p.mouse]; this.pendingMouse = null; this.pendingCheck = null;
     this.mouseButtonsDown.clear(); this.keysDown.clear();
     this.controlInput.clear();
+    this.pendingSeek = 0;
     // Whatever the replay was holding, the player isn't: their first frame releases it, and the
     // release is recorded, so the saved game lets go at the same moment.
     const buttons = new Set<number>(), keys = new Set<string>();
@@ -704,6 +718,7 @@ export class ReplayRecorder {
     this.checkpointed = null;
     this.mouseButtonsDown.clear(); this.keysDown.clear(); this.releases = [];
     this.controlInput.clear();
+    this.pendingSeek = 0;
     this.lastAt = Math.max(Date.now(), this.lastAt + 1);
     this.recording = { format: 'puzzle-practice-replay', version: 1, puzzle: this.puzzle, at: this.lastAt, duration: 0,
       runId: crypto.randomUUID(),
@@ -763,6 +778,7 @@ export class ReplayRecorder {
     if (this.injected) return this.injected;
     if (this.playback) {
       const p = this.playback;
+      if (this.hiddenAt !== null && !this.exporting) return { ...this.routed([], p.mouse, p.elapsed), renderOnly: true };
       if (this.pendingSeek && !this.loading && !this.seeking && !this.advancing) this.skip(p);
       if (p.finishPending) {
         this.stopPlayback();
@@ -933,6 +949,7 @@ export class ReplayRecorder {
   }
   private stopPlayback(): void {
     ++this.request; this.loading = false;
+    this.pendingSeek = 0;
     // Cleanup is still playback, so it cannot save player scores.
     try { if (this.playback) this.stopRestored?.(); }
     finally {
@@ -989,6 +1006,7 @@ export class ReplayRecorder {
       const base = tape?.clockStart ?? 0; this.setReplayTime?.(base);
       if (!tape || !this.restoreTape(tape)) { this.setReplayTime?.(null); return; }
       this.divergedAt = null;
+      this.pendingSeek = 0;
       this.playback = { tape, start: base, elapsed: 0, lastReal: realNow(), paused: false,
         speed: this.replaySpeed, frame: 0, step: 0, mouse: [-1, -1], finishPending: false, clicks: [], check: 0, divergedAt: null };
       this.jumpSeconds = 0; this.syncPicker();
@@ -1047,6 +1065,7 @@ export class ReplayRecorder {
       this.setReplayTime(base);
       if (!this.restoreTape(tape)) { this.setReplayTime(null); return; }
       this.divergedAt = null;
+      this.pendingSeek = 0;
       this.playback = { tape, start: base, elapsed: 0, lastReal: realNow(), paused,
         speed: this.replaySpeed, frame: 0, step: 0, mouse: [-1, -1], finishPending: false, clicks: [], check: 0, divergedAt: null };
       this.setReplayTime(base); this.advancePlayback(target);

@@ -219,6 +219,56 @@ describe('duty reports with replays', () => {
 });
 
 describe('recording and playback regressions', () => {
+  it('does not carry a queued skip into another playback', async () => {
+    const h = harness('test');
+    h.recorder.begin({}, {}); h.frame(100, [], [1, 0]);
+    const tape = h.finish(5000);
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await h.recorder.playAt(tape.at, tape.runId)).toBe(true);
+    h.recorder.seekBy(1000);
+    h.recorder.stop();
+    expect(await h.recorder.playAt(tape.at, tape.runId)).toBe(true);
+    h.recorder.frame([], [-1, -1], 0);
+    expect(h.recorder.elapsedMs).toBe(0);
+    h.recorder.dispose();
+  });
+
+  it('leaves hidden-tab time out of playback without changing its pause setting', async () => {
+    const h = harness('test');
+    h.recorder.begin({}, {}); h.frame(100, [], [1, 0]);
+    const tape = h.finish(20000);
+    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await h.recorder.playAt(tape.at, tape.runId)).toBe(true);
+    perf.mockReturnValue(100); h.recorder.frame([], [-1, -1], 0);
+    Object.assign(document, { visibilityState: 'hidden' }); h.recorder['hidden']();
+    perf.mockReturnValue(10000); h.recorder.frame([], [-1, -1], 0);
+    expect(h.recorder.elapsedMs).toBe(100);
+    Object.assign(document, { visibilityState: 'visible' }); h.recorder['hidden']();
+    perf.mockReturnValue(10050); h.recorder.frame([], [-1, -1], 0);
+    expect(h.recorder.elapsedMs).toBe(150);
+    expect(h.recorder.isPaused).toBe(false);
+    h.recorder.dispose();
+  });
+
+  it('keeps the final-frame hold when a replay is hidden at its end', async () => {
+    const h = harness('test');
+    h.recorder.begin({}, {}); h.frame(100, [], [1, 0]);
+    const tape = h.finish(100);
+    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await h.recorder.playAt(tape.at, tape.runId)).toBe(true);
+    perf.mockReturnValue(100); h.recorder.frame([], [-1, -1], 0);
+    Object.assign(document, { visibilityState: 'hidden' }); h.recorder['hidden']();
+    perf.mockReturnValue(10000); h.recorder.frame([], [-1, -1], 0);
+    Object.assign(document, { visibilityState: 'visible' }); h.recorder['hidden']();
+    perf.mockReturnValue(10000 + END_HOLD_MS - 1);
+    h.recorder.frame([], [-1, -1], 0); h.recorder.frame([], [-1, -1], 0);
+    expect(h.recorder.isPlaying).toBe(true);
+    perf.mockReturnValue(10000 + END_HOLD_MS);
+    h.recorder.frame([], [-1, -1], 0); h.recorder.frame([], [-1, -1], 0);
+    expect(h.recorder.isPlaying).toBe(false);
+    h.recorder.dispose();
+  });
+
   it('preserves practice eligibility through compression, playback and take-over', async () => {
     const h = harness('test');
     h.store.setScoresEnabled(false);

@@ -1,3 +1,4 @@
+import { Store as PreferenceStore } from '../../core/storage';
 import { artworkCanvas, artworkRevision, artworkScale, drawImage, paintArtwork } from '../../core/artwork';
 // Treasure Haul presentation and session controls. Pieces float upward into the net;
 // earned chests and practice drills share the same board animations. Rules live in logic.ts.
@@ -253,6 +254,7 @@ function tint(img: HTMLImageElement): HTMLCanvasElement {
 const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
 
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
+  const displayPreferences = new PreferenceStore('treasure-haul');
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
   const [images] = await Promise.all([Images.load(imageUrls, upscaledUrls), loadGameFont()]);
@@ -1425,20 +1427,20 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   panel.settings.group('Display')
     .select('Artwork', ARTWORK, () => artwork, (value) => {
       artwork = value;
-      store.set('artwork', artwork);
-    }, { title: 'Choose the board and piece artwork. Haunted Seas uses classic pieces with haunted chests.' })
+      displayPreferences.set('artwork', artwork);
+    }, { keepsSession: true, title: 'Choose the board and piece artwork. Haunted Seas uses classic pieces with haunted chests.' })
     .toggle('Show coin progress', () => showCoinProgress, (on) => {
       showCoinProgress = on;
-      store.set('showCoinProgress', on);
-    }, { hidden: () => !chestMode(), title: 'Show coins toward the next chest in the sidebar.' })
+      displayPreferences.set('showCoinProgress', on);
+    }, { keepsSession: true, hidden: () => !chestMode(), title: 'Show coins toward the next chest in the sidebar.' })
     .toggle('Show waiting chests', () => showWaitingChests, (on) => {
       showWaitingChests = on;
-      store.set('showWaitingChests', on);
-    }, { hidden: () => !chestMode(), title: 'Show the number of waiting chests in the sidebar.' })
+      displayPreferences.set('showWaitingChests', on);
+    }, { keepsSession: true, hidden: () => !chestMode(), title: 'Show the number of waiting chests in the sidebar.' })
     .toggle('Show emerald sight lines', () => showEmeraldSightLines, (on) => {
       showEmeraldSightLines = on;
-      store.set('showEmeraldSightLines', on);
-    }, { title: 'Hover over an emerald to highlight its diagonals and the pieces along them; chests are passed over.' });
+      displayPreferences.set('showEmeraldSightLines', on);
+    }, { keepsSession: true, title: 'Hover over an emerald to highlight its diagonals and the pieces along them; chests are passed over.' });
   panel.settings.group('Training').toggle('Impossible chests', () => impossibleChests, (on) => {
     impossibleChests = on;
     store.set('impossibleChests', on);
@@ -1465,10 +1467,10 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     showEmeraldSightLines = false;
     impossibleChests = false;
     store.set('impossibleChests', impossibleChests);
-    store.set('showCoinProgress', showCoinProgress);
-    store.set('artwork', artwork);
-    store.set('showWaitingChests', showWaitingChests);
-    store.set('showEmeraldSightLines', showEmeraldSightLines);
+    displayPreferences.set('showCoinProgress', showCoinProgress);
+    displayPreferences.set('artwork', artwork);
+    displayPreferences.set('showWaitingChests', showWaitingChests);
+    displayPreferences.set('showEmeraldSightLines', showEmeraldSightLines);
     store.set('coinsPerChest', coinsPerChest);
     store.set('mode', mode);
     store.set('round', roundSecs);

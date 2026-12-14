@@ -14,7 +14,7 @@ export function targetAppearance(panel: Panel): () => boolean {
   appearance.element.classList.add('navigation-appearance');
   appearance.toggle('Recolour wild targets', () => match, (on) => {
     match = on; store.set('matchWildTargetColour', on);
-  });
+  }, { keepsSession: true });
   return () => match;
 }
 

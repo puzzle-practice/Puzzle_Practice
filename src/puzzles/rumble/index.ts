@@ -1,3 +1,4 @@
+import { Store as PreferenceStore } from '../../core/storage';
 import { artworkRevision, drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { copyText, pasteText } from '../../core/clipboard';
@@ -279,6 +280,7 @@ const orderedBludgeonOptions = ORDERED_BLUDGEONS.map(value => ({ value, label: g
 const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
 
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
+  const displayPreferences = new PreferenceStore('rumble');
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
   const [images, gloveImages, faceImages, dots] = await Promise.all([
@@ -1840,11 +1842,11 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     hidden: () => mode !== 'Aim trainer',
     title: 'Each target is graded by its easiest route. Easy goes straight in; Medium has a fair spread of angles or a bounce near the target; Hard has a tighter angle and a longer bank; Very hard needs two bounces, a window of a degree or less, or a bounce far from the target. Mixed deals all four.',
   });
-  session.toggle('Shot hints', () => aimHints, (on) => { aimHints = on; store.set('aimHints', on); }, {
+  session.toggle('Shot hints', () => aimHints, (on) => { aimHints = on; displayPreferences.set('aimHints', on); }, { keepsSession: true,
     hidden: () => mode !== 'Aim trainer',
     title: 'Shows how many bounces each target\'s easiest route takes, and how wide its window of working angles is.',
   });
-  session.toggle('Show working angles', () => aimMouseArea, (on) => { aimMouseArea = on; store.set('aimMouseArea', on); }, {
+  session.toggle('Show working angles', () => aimMouseArea, (on) => { aimMouseArea = on; displayPreferences.set('aimMouseArea', on); }, { keepsSession: true,
     hidden: () => mode !== 'Aim trainer',
     title: 'Shades the angles that connect with target 1, as every mouse position on the board that aims along one, outlined. Green goes straight in, yellow takes one bounce, orange two or more.',
   });
@@ -2329,11 +2331,11 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const display = panel.settings.group('Display');
   display.toggle('Show live bruise chance', () => showBruiseChance, (on) => { showBruiseChance = on; store.set('showBruiseChance', on); }, {
     keepsSession: true, hidden: () => mode === 'Aim trainer', title: 'Shows the live bruise chance for new-row balls as clears and drop-off change the board’s bruise counter.' });
-  display.toggle('Colours on small boards', () => showColours, (on) => { showColours = on; store.set('showColours', on); }, {
+  display.toggle('Colours on small boards', () => showColours, (on) => { showColours = on; displayPreferences.set('showColours', on); }, { keepsSession: true,
     hidden: () => mode !== 'Fight',
     title: 'The game shows only where each pirate has balls. This shows their colours too.',
   });
-  display.toggle('Show where the ball lands', () => showLanding, (on) => { showLanding = on; store.set('showLanding', on); }, {
+  display.toggle('Show where the ball lands', () => showLanding, (on) => { showLanding = on; displayPreferences.set('showLanding', on); }, { keepsSession: true,
     title: 'A faded ball where each fist’s shot would come to rest.',
   });
   panel.settings.group('Reset', { hidden: () => mode === 'Aim trainer' }).button('Reset to defaults', () => { settings = structuredClone(DEFAULTS); save(); }, off);
