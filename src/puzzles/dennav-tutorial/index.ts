@@ -12,6 +12,7 @@ import { NavigationGame, DEFAULT_SETTINGS, modeLabel, readSettings } from '../na
 import { INCOMING_RADIUS } from '../navigation/drop-timing';
 import { animateAction, type Scene } from './animation';
 import { mobileControls } from '../navigation/mobile-controls';
+import { changeModePage, restoreModeSettings } from '../navigation/mode-navigation';
 import { Store } from '../../core/storage';
 import { drawTarget, targetAppearance } from '../navigation/appearance';
 import { COLOUR_NAMES, OCTANT_NAMES, PAINT_KEYS, WILD, load as loadBoard } from '../navigation/create';
@@ -139,7 +140,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
     settings.create = value === 'create';
     if (value !== 'create') settings.mode = value;
     navigationStore.set('settings', settings);
-    location.hash = '#/navigation';
+    changeModePage('navigation');
   });
   const matchWildColour = targetAppearance(panel);
   const rng = new Random();
@@ -1907,6 +1908,7 @@ export default (async ({ screen, input, panel, store, ticks }) => {
 
   panel.clock(() => showStats && playing() ? { label: 'Board time', ms: boardTimer.ms } : null);
   setMode(mode);
+  restoreModeSettings(panel, 'dennav-tutorial');
 
   const key = (name: string, action: string, fallback: string) => keyMatches(name, 'navigation', action, fallback);
   /** R (or Ctrl): a new board straight away, without judging the one in play. */
