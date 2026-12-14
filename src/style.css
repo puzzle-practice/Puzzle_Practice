@@ -530,6 +530,26 @@ a {
   border-color: var(--faint);
 }
 
+.panel-input.has-warning {
+  border-color: #e6ad55;
+  box-shadow: 0 0 0 1px #e6ad55;
+}
+
+.panel-input-warning {
+  grid-column: 1 / -1;
+  color: #e6ad55;
+  font-size: 0.82rem;
+}
+
+.panel-keybind {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.panel-keybind .panel-input { min-width: 0; }
+.panel-keybind-clear { padding: 4px 10px; }
+
 .panel-select:focus-visible,
 .panel-input:focus-visible,
 .panel-button:focus-visible,

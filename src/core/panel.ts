@@ -89,6 +89,10 @@ export interface RangeOptions extends NumberOptions {
 
 export interface TextOptions extends ControlOptions {
   placeholder?: string;
+  /** Records a key press instead of typed text, with a separate clear button. Tab moves focus. */
+  keybind?: boolean;
+  /** Marks the box and shows a short warning while nonempty. */
+  warning?: Get<string>;
   /** Hint for on-screen keyboards, e.g. 'numeric'. */
   inputMode?: string;
 }
@@ -202,6 +206,7 @@ export class Page {
 }
 
 let subtabId = 0;
+let warningId = 0;
 
 export class Panel {
   private readonly syncers: Array<() => void> = [];
@@ -397,7 +402,17 @@ export class Panel {
     for (const binding of bindings) {
       group.text(binding.label, () => keyLabel(keyFor(puzzle, binding.id, binding.defaultKey)), (value) => {
         setKey(puzzle, binding.id, value);
-      }, { placeholder: binding.defaultKey, title: `Default: ${binding.defaultKey}` });
+      }, {
+        keybind: true,
+        placeholder: 'Press a key',
+        title: `Default: ${keyLabel(binding.defaultKey)}`,
+        warning: () => {
+          const key = keyFor(puzzle, binding.id, binding.defaultKey);
+          if (!key) return 'Keybind unset';
+          const conflicts = bindings.filter(other => other.id !== binding.id && keyFor(puzzle, other.id, other.defaultKey) === key);
+          return conflicts.length ? `Also used by ${conflicts.map(other => other.label).join(', ')}` : '';
+        },
+      });
     }
     group.button('Restore defaults', () => resetKeys(puzzle));
   }
@@ -620,10 +635,11 @@ export class Group {
     return this;
   }
 
-  private field(label: string, control: HTMLElement, options: ControlOptions, input?: HTMLInputElement | HTMLSelectElement): HTMLElement {
+  private field(label: string, control: HTMLElement, options: ControlOptions, input?: HTMLInputElement | HTMLSelectElement, wrapLabel = true): HTMLElement {
     const heading = this.element.querySelector(':scope > .panel-title');
     if (heading?.textContent === label) heading.remove();
-    const row = el('label', 'panel-field');
+    const row = el(wrapLabel ? 'label' : 'div', 'panel-field');
+    if (!wrapLabel) input?.setAttribute('aria-label', label);
     row.append(el('span', 'panel-label', label), control);
     this.element.append(row);
     this.panel.watch(row, options, input);
@@ -805,8 +821,47 @@ export class Group {
       input.value = get();
       this.panel.used();
     });
-    enterCommits(input);
-    this.field(label, input, opts, input);
+    let control: HTMLElement = input;
+    if (opts.keybind) {
+      input.readOnly = true;
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Tab' || event.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat || ['Dead', 'Process', 'Unidentified'].includes(event.key)) return;
+        this.panel.beforeChange(this.element, false, opts.stopsSession);
+        set(event.key);
+        input.value = get();
+        this.panel.sync();
+      });
+      const clear = el('button', 'panel-button panel-keybind-clear', '×');
+      clear.type = 'button';
+      clear.title = `Clear ${label} keybind`;
+      clear.setAttribute('aria-label', clear.title);
+      clear.addEventListener('click', () => {
+        this.panel.beforeChange(this.element, false, opts.stopsSession);
+        set('');
+        input.value = get();
+        this.panel.used();
+      });
+      this.panel.watch(clear, opts, clear);
+      control = el('div', 'panel-keybind');
+      control.append(input, clear);
+    } else enterCommits(input);
+    const row = this.field(label, control, opts, input, !opts.keybind);
+    if (opts.warning) {
+      const warning = el('span', 'panel-input-warning');
+      warning.id = `panel-input-warning-${++warningId}`;
+      input.setAttribute('aria-describedby', warning.id);
+      row.append(warning);
+      this.panel.addSync(() => {
+        const message = opts.warning!();
+        input.classList.toggle('has-warning', !!message);
+        input.setAttribute('aria-invalid', String(!!message));
+        if (warning.textContent !== message) warning.textContent = message;
+        warning.hidden = !message;
+      });
+    }
     this.panel.addSync(() => {
       const value = get();
       if (document.activeElement !== input && input.value !== value) input.value = value;
