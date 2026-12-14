@@ -9,7 +9,7 @@ import { drawGameText, drawPauseLabel, floatAt, gameFont, gameTextBox, loadGameF
 import { dutyDesk } from '../../core/duty/desk';
 import type { RatingScale } from '../../core/duty/ratings';
 import { historyGroup } from '../../core/history';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, fixedKeyMatches, replayControls } from '../../core/controls';
 import { copyText, pasteText } from '../../core/clipboard';
 import { ReplayRecorder, stateText, type PuzzleReplay, type ReplaySettingsCodec } from '../../core/replay';
 import type { InputEvent, Point } from '../../core/input';
@@ -888,7 +888,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
             ['upLeft', 'home'], ['upRight', 'pageup'], ['downLeft', 'end'], ['downRight', 'pagedown'],
           ];
           const direction = directions.find(([id, key]) => keyMatches(event.key, 'blacksmithing', id, key));
-          const move = direction ? KEY_MOVES[direction[1]] : ['8','2','4','6','7','9','1','3'].includes(event.key) ? KEY_MOVES[event.key] : undefined;
+          const keypad: Record<string, string> = { up: '8', down: '2', left: '4', right: '6', upLeft: '7', upRight: '9', downLeft: '1', downRight: '3' };
+          const fixed = directions.find(([id]) => fixedKeyMatches(event.key, id, keypad[id]));
+          const move = direction || fixed ? KEY_MOVES[(direction ?? fixed)![1]] : undefined;
           if (move) moveCursor(move[0], move[1]);
           else if (keyMatches(event.key, 'blacksmithing', 'strike', 'space', ['enter','5','clear']) && cursor) strikeAt(cursor[0], cursor[1]);
         }
@@ -985,7 +987,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     return left === null ? null : { label: 'Time left', ms: left, countdown: true, warn: run.active && left < 10000 };
   });
 
-  panel.controls('blacksmithing', [
+  const replayBindings = [
     { id: 'pause', label: 'Pause / resume', defaultKey: 'Escape' },
     { id: 'up', label: 'Move up', defaultKey: 'ArrowUp' },
     { id: 'down', label: 'Move down', defaultKey: 'ArrowDown' },
@@ -997,7 +999,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     { id: 'downRight', label: 'Move down-right', defaultKey: 'PageDown' },
     { id: 'strike', label: 'Strike', defaultKey: 'Space' },
     ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })),
-  ]);
+  ];
+  panel.controls('blacksmithing', replayBindings);
   const session = panel.session();
   session.select('Mode', MODES, () => mode, (m) => {
     mode = m;
@@ -1217,6 +1220,10 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     savedReplaySettings = null;
   };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls(
+    replayBindings, { strike: ['enter', '5', 'clear'] },
+    { up: ['8'], down: ['2'], left: ['4'], right: ['6'], upLeft: ['7'], upRight: ['9'], downLeft: ['1'], downRight: ['3'] },
+  );
   replays.fingerprint = () => stateText(board, doneness, tally, running, finished, hammerable, timers.map((t) => t.at));
 
   // Opening a replay file ends a game in progress, as its Stop button would.

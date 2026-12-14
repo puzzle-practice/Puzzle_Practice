@@ -1,3 +1,4 @@
+import { Store as PreferenceStore } from '../../core/storage';
 import { difficultyFactor, scoreHistory } from '../../core/scoring';
 import { drawImage } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
@@ -40,6 +41,7 @@ const draftSeed=(s:unknown):DraftSeed|null=>{
 const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
 
 export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:rawReplayTime}) => {
+  const displayPreferences = new PreferenceStore('sailing');
   const pause=new SessionPause(rawTicks,rawReplayTime), {ticks,setReplayTime}=pause;
   const [images]=await Promise.all([Images.load(import.meta.glob<string>('./media/*.png',{eager:true,query:'?url',import:'default'}), upscaledUrls),loadGameFont()]);
   let replays!: ReplayRecorder;
@@ -65,6 +67,8 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   const history=()=>scoreHistory(store.history(settingsKey(settings)), g => g.score * difficultyFactor(settings.difficulty));
   const queue=(action:string)=>{if(running&&!timeUp&&!pause.paused&&!replays.isPlaying)commands.push(action);};
   const resetInput=()=>{held.clear();repeats.clear();fast=false;fastUntil=0;};
+  // Apply pause resets inside the next recorded simulation step, never between frames.
+  pause.onPause=()=>{commands.push('reset-input');};
   const key=(name:string,id:string,fallback:string)=>keyMatches(name,'sailing',id,fallback);
 
   const seedMode = seedControls(panel, store, () => running || !!replays?.isPlaying);
@@ -91,6 +95,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
       ...(tape?{replayAt:tape.at,replayId:tape.runId??''}:{})});
   }
   function action(id:string):void {
+    if(id==='reset-input'){resetInput();return;}
     if(!running||timeUp||pause.paused)return;
     if(id==='left')game.move(-1);
     if(id==='right')game.move(1);
@@ -206,7 +211,7 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   function frame(events:InputEvent[]):void {
     if(editable()){editInput(events);draw(ticks());return;}
     const resumed=pause.input(events,'sailing',running);
-    if(!resumed){resetInput();draw(ticks());return;}
+    if(!resumed){draw(ticks());return;}
     const liveCommands=replays.isPlaying?[]:commands.splice(0);
     for(const command of liveCommands)replays.command(command);
     const routed=replays.frame(resumed,input.mouse,ticks());
@@ -286,12 +291,13 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   options.select('Tokens',TOKENS,()=>settings.tokens,value=>{settings.tokens=value;save();preview();});
   options.select('Timer',TIMER,()=>settings.timerMs,value=>{settings.timerMs=value;save();});
   options.select('Requested shape',[{value:-1,label:'No request'},...[1,2,3,4,7].map(value=>({value,label:BONUS_NAMES[value]}))],()=>settings.desired,value=>{settings.desired=value;save();preview();});
-  options.toggle('Landing preview',()=>showLanding,on=>{showLanding=on;store.set('landingPreview',on);});
+  options.toggle('Landing preview',()=>showLanding,on=>{showLanding=on;displayPreferences.set('landingPreview',on);},{keepsSession:true});
   options.hint(()=>'Difficulty stays at your selected level across boards. Token practice puts one shape on every pair, using the game’s selected token pool.');
   const approximations=panel.settings.group('Approximations');
   approximations.number('Top indicator threshold (approx.)',()=>settings.indicatorMax,value=>{settings.indicatorMax=value;save();preview();},{min:1,max:1000,step:0.01});
   approximations.hint(()=>'The indicator uses the game’s default threshold curve (top 7.48 points/pair), which may differ from live play. Reports use Learning until live ratings are verified. Token availability is forced for practice; ship maneuver conversion is not simulated.');
-  panel.controls('sailing',KEYS);
+  const replayBindings = KEYS;
+  panel.controls('sailing', replayBindings);
   historyGroup(panel,history,[{label:'Points / pair',value:g=>g.score.toFixed(2)},{label:'Chain',value:g=>String(g.chain)},{label:'Token units',value:g=>String(g.tokens)}],'Past games',{
     available:g=>typeof g.replayAt==='number'&&(replays?.hasPlayableAt(g.replayAt,typeof g.replayId==='string'?g.replayId:undefined)??false),
     play:g=>{if(typeof g.replayAt==='number')void replays.playAt(g.replayAt,typeof g.replayId==='string'?g.replayId:undefined);},
@@ -317,10 +323,11 @@ export default (async ({screen,input,panel,store,ticks:rawTicks,setReplayTime:ra
   replays.openEnded=()=>running&&!editing&&(liveCreate||!liveSettings.timerMs);
   replays.onTakeOver=()=>{savedSettings=null;};
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayBindings;
   replays.fingerprint=()=>stateText(game,running,finished,startAt,endAt,fast,fastUntil,[...held],[...repeats]);
   function preview():void {if(!running){liveSettings={...settings};liveCreate=mode==='Create';editing=liveCreate;game=new SailingGame(settings,42);if(liveCreate)showDraft();finished=false;}}
   preview();
-  const blur=()=>{resetInput();if(running&&!editing&&!replays.isPlaying&&!pause.paused)pause.toggle();};
+  const blur=()=>{if(replays.isPlaying)return;if(running&&!editing&&!pause.paused)pause.toggle();};
   window.addEventListener('blur',blur);
   return {frame,dispose:()=>{if(running)end('Stopped');window.removeEventListener('blur',blur);replays.dispose();sounds.dispose();}};
 }) satisfies PuzzleFactory;

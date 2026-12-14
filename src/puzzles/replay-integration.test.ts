@@ -1,4 +1,5 @@
 import { Random } from '../core/random';
+import { controlActions, resetKeys, setKey } from '../core/controls';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DutyReport } from '../core/duty/report';
 import { IDBFactory } from 'fake-indexeddb';
@@ -130,6 +131,7 @@ function panelHarness(syncTableActions = false) {
 
 beforeEach(async () => {
   await replayWrites.idle();
+  for (const puzzle of ['alchemistry', 'bilging', 'blacksmithing', 'distilling', 'gunning', 'navigation', 'patching', 'rigging', 'rumble', 'sailing', 'shipwrightery', 'swordfight', 'treasure-haul', 'vampire-carp', 'weaving']) resetKeys(puzzle);
   captured.recorders = [];
   captured.sounds = [];
   vi.stubGlobal('indexedDB', new IDBFactory());
@@ -943,6 +945,34 @@ describe('Carpentry pickup input', () => {
     instance.dispose?.();
   });
 
+  it('imports and seeks a game recorded with custom controls after those controls are swapped', async () => {
+    setKey('vampire-carp', 'flip', 'f'); setKey('vampire-carp', 'place', 'v');
+    const { game, pos, step, instance, buttons, setters, recorder, currentGame, open } = await placedPlank();
+    step(pos, [{ type: 'mousedown', button: 1, pos }, { type: 'mouseup', button: 1, pos }]);
+    for (const key of ['f', 'f', 'v']) step(pos, [{ type: 'keydown', key }, { type: 'keyup', key }]);
+    expect(game.stats.flips).toBe(2); expect(game.stats.replaced).toBe(1);
+    const tape = recorder.finish('Custom controls')!;
+    const keyboard = tape.frames.flatMap(frame => frame.events).filter(event => 'key' in event);
+    expect(keyboard.length).toBeGreaterThan(0);
+    expect(keyboard.every(event => 'key' in event && controlActions(event.key))).toBe(true);
+    buttons.get('Play::Start')!(); instance.dispose?.();
+    await replayWrites.idle();
+    setKey('vampire-carp', 'flip', 'v'); setKey('vampire-carp', 'place', 'f');
+    const reopened = await open(), playback = captured.recorders.at(-1)!;
+    await vi.waitFor(() => expect(playback.hasPlayableAt(tape.at, tape.runId)).toBe(true));
+    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await playback.playAt(tape.at, tape.runId)).toBe(true);
+    perf.mockReturnValue(tape.duration); reopened.frame([]);
+    expect(currentGame().stats.flips).toBe(2); expect(currentGame().stats.replaced).toBe(1);
+    expect(playback.divergedAt).toBeNull();
+    setters.get('History:Replays:Jump to (s)')!(tape.duration / 1000);
+    buttons.get('History:Replays:Jump')!();
+    await vi.waitFor(() => expect(playback.isSeeking).toBe(false));
+    expect(currentGame().stats.flips).toBe(2); expect(currentGame().stats.replaced).toBe(1);
+    expect(playback.divergedAt).toBeNull();
+    reopened.dispose?.(); resetKeys('vampire-carp');
+  });
+
   it('replays and seeks the corrected pickup order', async () => {
     const { game, pos, step, instance, buttons, setters, recorder, currentGame } = await placedPlank();
     step(pos, [{ type: 'mousedown', button: 1, pos }]);
@@ -1004,6 +1034,8 @@ describe('Carpentry pickup input', () => {
     buttons.get('Play::Start')!(); instance.dispose?.();
     await replayWrites.idle();
     tape.simulatorVersion = 3; delete tape.checks;
+    // This historical timeline used raw Z for place, before named controls existed.
+    tape.frames.at(-1)!.events = [{ type: 'keydown', key: 'z' }, { type: 'keyup', key: 'z' }];
     const { encodeReplayBlob, replayMetadata } = await import('../core/replay');
     const { saveReplayFile } = await import('../core/replay-storage');
     const blob = await encodeReplayBlob(tape);
@@ -4187,6 +4219,65 @@ describe('Treasure Haul Create mode', () => {
 });
 
 describe('every puzzle takes over a replay', () => {
+  it.each(['bilging', 'gunning', 'rigging', 'sailing'].flatMap(puzzle => ['blur', 'button', 'escape'].map(source => [puzzle, source])))('%s records the input reset on a live %s pause', async (puzzle, source) => {
+    const store = new Store(puzzle);
+    const { panel, buttons } = panelHarness();
+    let now = 0;
+    const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./' + puzzle + '/index')).default as PuzzleFactory;
+    const input = { mouse: [-1, -1] as [number, number] };
+    const instance = await factory({ screen, input, panel, store, ticks: () => now,
+      setReplayTime: (time: number | null) => { if (time !== null) now = time; } } as unknown as PuzzleContext);
+    const recorder = captured.recorders[0];
+    buttons.get('Play::Start')!();
+    for (let t = 0; t <= 2000; t += 20) {
+      now = t; instance.frame(t === 2000 ? [{ type: 'keydown', key: puzzle === 'rigging' ? 'a' : puzzle === 'sailing' ? 'space' : 'arrowleft' }] : []);
+    }
+    now = 2020;
+    if (source === 'blur') window.dispatchEvent(new Event('blur'));
+    else if (source === 'button') buttons.get('Play::Pause')!();
+    instance.frame(source === 'escape' ? [{ type: 'keydown', key: 'escape' }] : []);
+    now = 7020; buttons.get('Play::Pause')!();
+    for (let t = 7040; t <= 10000; t += 20) { now = t; instance.frame([]); }
+    recorder['stopLive']!(); await replayWrites.idle();
+    const [tape] = await listReplayFiles(puzzle);
+    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await recorder.playAt(tape.at, tape.runId)).toBe(true);
+    perf.mockReturnValue(tape.duration); instance.frame([]);
+    expect(recorder.divergedAt).toBeNull();
+    instance.dispose?.();
+  });
+
+  it.each(['bilging', 'gunning', 'rigging', 'sailing'])('%s keeps held replay controls when the window loses focus', async puzzle => {
+    const store = new Store(puzzle);
+    const { panel, buttons } = panelHarness();
+    let now = 0;
+    const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./' + puzzle + '/index')).default as PuzzleFactory;
+    const input = { mouse: [-1, -1] as [number, number] };
+    const instance = await factory({ screen, input, panel, store, ticks: () => now,
+      setReplayTime: (time: number | null) => { if (time !== null) now = time; } } as unknown as PuzzleContext);
+    const recorder = captured.recorders[0];
+    buttons.get('Play::Start')!();
+    const key = puzzle === 'rigging' ? 'a' : 'arrowleft';
+    for (let t = 0; t <= 6000; t += 20) {
+      now = t;
+      instance.frame(t === 2000 ? [{ type: 'keydown', key }] : t === 4000 ? [{ type: 'keyup', key }] : []);
+    }
+    recorder['stopLive']!(); await replayWrites.idle();
+    const [tape] = await listReplayFiles(puzzle);
+    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await recorder.playAt(tape.at, tape.runId)).toBe(true);
+    perf.mockReturnValue(2200); instance.frame([]);
+    expect(recorder.divergedAt).toBeNull();
+    const before = recorder.fingerprint!();
+    window.dispatchEvent(new Event('blur'));
+    expect(recorder.fingerprint!()).toBe(before);
+    perf.mockReturnValue(6000); instance.frame([]);
+    expect(recorder.divergedAt).toBeNull();
+    instance.dispose?.();
+  });
+
   // Each puzzle with the settings that give it a game long enough to take over at 10 seconds.
   const presets: Record<string, Record<string, unknown>> = {
     alchemistry: {}, bilging: {}, blacksmithing: {}, distilling: { mode: 'Practice' }, forage: { settings: { mode: 'ci', roundSeconds: 60 } },
@@ -4234,6 +4325,10 @@ describe('every puzzle takes over a replay', () => {
     await replayWrites.idle();
     const [theirs] = await listReplayFiles(puzzle);
     expect(theirs.duration).toBeGreaterThan(12000);
+    // A viewer may have completely different controls from the person who recorded the game.
+    const controls = typeof recorder.controls === 'function' ? recorder.controls() : recorder.controls ?? [];
+    for (const [index, control] of controls.entries()) setKey(puzzle, control.id, `rebound-${index}`);
+
     // Watch it to 10 seconds, paused, then take over.
     setters.get('History:Replays:Jump to (s)')!(10);
     buttons.get('History:Replays:Jump')!();
@@ -4251,6 +4346,7 @@ describe('every puzzle takes over a replay', () => {
     await vi.waitFor(() => expect(recorder.isSeeking || recorder.elapsedMs !== 10000).toBe(false));
     expect(recorder.fingerprint!()).toBe(atTakeOver);
     expect(recorder.divergedAt).toBeNull();
+    resetKeys(puzzle);
     expect(recorder.takeOver()).toBe(true);
     expect(recorder.isPlaying).toBe(false);
     expect(recording()).toBe(true);

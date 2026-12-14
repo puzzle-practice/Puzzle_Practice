@@ -1,3 +1,4 @@
+import { Store as PreferenceStore } from '../../core/storage';
 import { seedControls, seedFor } from '../../core/seeds';
 // Swordfight, recreated from Puzzle Pirates (build 20260909165753): the board
 // rules are in board.ts and strikes.ts, a player's board in play is fighter.ts, and this file is
@@ -9,7 +10,7 @@ import { SessionPause } from '../../core/pause';
 import { Images } from '../../core/assets';
 import { SoundBank } from '../../core/audio';
 import { copyText, pasteText } from '../../core/clipboard';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, replayControls } from '../../core/controls';
 import { drawGameText, drawPauseLabel, floatAt, gameTextBox, loadGameFont, wrapGameText, BOARD_FONT_SMALL } from '../../core/game-text';
 import { sessionAverages } from '../../core/duty/desk';
 import { currentPirate } from '../../core/duty/profile';
@@ -240,6 +241,7 @@ function chunkVelocity(seed: number, i: number): [number, number] {
 }
 
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
+  const displayPreferences = new PreferenceStore('swordfight');
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
   const [images, icons, faceImages] = await Promise.all([Images.load(imageUrls, upscaledUrls), Images.load(swordIconUrls), Images.load(faceUrls), loadGameFont()]);
@@ -987,7 +989,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
   const clockNow = () => (match?.endedAt ? match.endedAt : running ? ticks() : ticks());
   panel.clock(() => ({ label: 'Time', ms: match ? clockNow() - startedAt : 0 }));
-  panel.controls(PUZZLE, KEYS);
+  const replayBindings = KEYS;
+  panel.controls(PUZZLE, replayBindings);
 
   const session = panel.session();
   session.select('Mode', [{ value: 'fight', label: 'Fight' }, { value: 'create', label: 'Freeplay' }] as Option<'fight' | 'create'>[],
@@ -1133,10 +1136,10 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     store.set('settings', settings);
   }
   const screens = panel.settings.group('Opponent screens');
-  screens.toggle('Hide opponent screens', () => hideOpponents, (on) => { hideOpponents = on; store.set('hideOpponents', on); }, {
+  screens.toggle('Hide opponent screens', () => hideOpponents, (on) => { hideOpponents = on; displayPreferences.set('hideOpponents', on); }, { keepsSession: true,
     title: 'Shows red boxes where an opponent has pieces, instead of the pieces themselves.',
   });
-  screens.toggle('Show attack queues', () => showQueues, (on) => { showQueues = on; store.set('showQueues', on); }, {
+  screens.toggle('Show attack queues', () => showQueues, (on) => { showQueues = on; displayPreferences.set('showQueues', on); }, { keepsSession: true,
     title: "Replaces each enemy's name with the attacks waiting to land on it and how many pieces they hold, as attacks:pieces (5:30 is five attacks of 30 pieces).",
   });
   // Settings can change mid-fight: the first change abandons the fight (see Panel.sessionLock).
@@ -1272,6 +1275,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     savedSettings = null;
   };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls(replayBindings, { next: [']'], prev: ['['] });
   replays.fingerprint = () => stateText(match, running, finished);
 
   // Opening a replay file ends a game in progress, as its Stop button would.

@@ -1,3 +1,4 @@
+import { Store as PreferenceStore } from '../../core/storage';
 import { artworkRevision, drawImage, paintArtwork } from '../../core/artwork';
 import { seedControls } from '../../core/seeds';
 import { copyText, pasteText } from '../../core/clipboard';
@@ -16,7 +17,7 @@ import { RumbleAudio } from './audio';
 import { punchPosition } from './punch';
 import { paintGlove } from './portrait';
 import { drawImpact, impactHighlight } from './impact';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, fixedKeyMatches, replayControls } from '../../core/controls';
 import { drawGameText, drawPauseLabel, floatAt, gameTextBox, loadGameFont, wrapGameText, BOARD_FONT_SMALL } from '../../core/game-text';
 import { sessionAverages } from '../../core/duty/desk';
 import { currentPirate } from '../../core/duty/profile';
@@ -279,6 +280,7 @@ const orderedBludgeonOptions = ORDERED_BLUDGEONS.map(value => ({ value, label: g
 const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
 
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
+  const displayPreferences = new PreferenceStore('rumble');
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
   const [images, gloveImages, faceImages, dots] = await Promise.all([
@@ -884,15 +886,15 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     if (viewer.on) {
       if (event.type === 'keydown') {
         const k = event.key;
-        if (k === 'arrowleft' || k === 'arrowright') stepBludgeon(k === 'arrowleft' ? -1 : 1);
-        else if (k === 'arrowup' || k === 'arrowdown') stepKind(k === 'arrowup' ? -1 : 1);
-        else if (k === 'a' || k === 's') stepSlot(k === 'a' ? -1 : 1);
-        else if (k === 'r') reshuffle();
+        if (fixedKeyMatches(k, 'viewerLeft', 'arrowleft') || fixedKeyMatches(k, 'viewerRight', 'arrowright')) stepBludgeon(fixedKeyMatches(k, 'viewerLeft', 'arrowleft') ? -1 : 1);
+        else if (fixedKeyMatches(k, 'viewerUp', 'arrowup') || fixedKeyMatches(k, 'viewerDown', 'arrowdown')) stepKind(fixedKeyMatches(k, 'viewerUp', 'arrowup') ? -1 : 1);
+        else if (fixedKeyMatches(k, 'viewerPrev', 'a') || fixedKeyMatches(k, 'viewerNext', 's')) stepSlot(fixedKeyMatches(k, 'viewerPrev', 'a') ? -1 : 1);
+        else if (fixedKeyMatches(k, 'viewerShuffle', 'r')) reshuffle();
       }
       // The viewer covers the board, so nothing reaches the game while it's open.
       return event.type === 'keydown' || event.type === 'keyup' || event.type === 'mousedown' || event.type === 'mouseup';
     }
-    if ((event.type === 'keydown' || event.type === 'keyup') && event.key === 'control') {
+    if ((event.type === 'keydown' || event.type === 'keyup') && fixedKeyMatches(event.key, 'chargePaint', 'control')) {
       chargePaint = event.type === 'keydown';
       lastPainted = -1;
       return true;
@@ -1818,7 +1820,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   panel.clock(() => mode === 'Aim trainer'
     ? { label: 'Time left', ms: aim?.remaining(ticks()) ?? AIM_MS, countdown: true, warn: (aim?.remaining(ticks()) ?? AIM_MS) <= 10000 }
     : { label: 'Time', ms: match ? (match.endedAt || ticks()) - startedAt : 0 });
-  panel.controls(PUZZLE, [...KEYS, ...CREATE_KEYS]);
+  const replayBindings = [...KEYS, ...CREATE_KEYS];
+  panel.controls(PUZZLE, replayBindings);
 
   const session = panel.session();
   session.select('Mode', MODES, () => mode, (m) => {
@@ -1839,11 +1842,11 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     hidden: () => mode !== 'Aim trainer',
     title: 'Each target is graded by its easiest route. Easy goes straight in; Medium has a fair spread of angles or a bounce near the target; Hard has a tighter angle and a longer bank; Very hard needs two bounces, a window of a degree or less, or a bounce far from the target. Mixed deals all four.',
   });
-  session.toggle('Shot hints', () => aimHints, (on) => { aimHints = on; store.set('aimHints', on); }, {
+  session.toggle('Shot hints', () => aimHints, (on) => { aimHints = on; displayPreferences.set('aimHints', on); }, { keepsSession: true,
     hidden: () => mode !== 'Aim trainer',
     title: 'Shows how many bounces each target\'s easiest route takes, and how wide its window of working angles is.',
   });
-  session.toggle('Show working angles', () => aimMouseArea, (on) => { aimMouseArea = on; store.set('aimMouseArea', on); }, {
+  session.toggle('Show working angles', () => aimMouseArea, (on) => { aimMouseArea = on; displayPreferences.set('aimMouseArea', on); }, { keepsSession: true,
     hidden: () => mode !== 'Aim trainer',
     title: 'Shades the angles that connect with target 1, as every mouse position on the board that aims along one, outlined. Green goes straight in, yellow takes one bounce, orange two or more.',
   });
@@ -2328,11 +2331,11 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const display = panel.settings.group('Display');
   display.toggle('Show live bruise chance', () => showBruiseChance, (on) => { showBruiseChance = on; store.set('showBruiseChance', on); }, {
     keepsSession: true, hidden: () => mode === 'Aim trainer', title: 'Shows the live bruise chance for new-row balls as clears and drop-off change the board’s bruise counter.' });
-  display.toggle('Colours on small boards', () => showColours, (on) => { showColours = on; store.set('showColours', on); }, {
+  display.toggle('Colours on small boards', () => showColours, (on) => { showColours = on; displayPreferences.set('showColours', on); }, { keepsSession: true,
     hidden: () => mode !== 'Fight',
     title: 'The game shows only where each pirate has balls. This shows their colours too.',
   });
-  display.toggle('Show where the ball lands', () => showLanding, (on) => { showLanding = on; store.set('showLanding', on); }, {
+  display.toggle('Show where the ball lands', () => showLanding, (on) => { showLanding = on; displayPreferences.set('showLanding', on); }, { keepsSession: true,
     title: 'A faded ball where each fist’s shot would come to rest.',
   });
   panel.settings.group('Reset', { hidden: () => mode === 'Aim trainer' }).button('Reset to defaults', () => { settings = structuredClone(DEFAULTS); save(); }, off);
@@ -2407,6 +2410,18 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     savedDifficulty = null;
   };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls(
+    [...replayBindings,
+    { id: 'chargePaint', defaultKey: 'control' },
+    { id: 'viewerLeft', defaultKey: 'arrowleft' },
+    { id: 'viewerRight', defaultKey: 'arrowright' },
+    { id: 'viewerUp', defaultKey: 'arrowup' },
+    { id: 'viewerDown', defaultKey: 'arrowdown' },
+    { id: 'viewerPrev', defaultKey: 'a' },
+    { id: 'viewerNext', defaultKey: 's' },
+    { id: 'viewerShuffle', defaultKey: 'r' }],
+    { next: [']'], prev: ['['], fireL: ['arrowup'], erase: ['delete'] },
+  );
   replays.fingerprint = () => aiming() ? stateText(match, aim, running, finished) : stateText(match, running, finished);
 
   // Opening a replay file ends a game in progress, as its Stop button would.

@@ -546,7 +546,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   }, { hidden: () => settings.mode !== 'ww-test', title: 'Skip the opening 1–2–1 constellation.' });
   options.hint(() => settings.mode === 'ww-test' ? (settings.startDense ? 'Each board starts on 3/2/1. ' : 'Each board starts with 1 inner, 2 middle and 1 outer target, then 3/2/1. ') + 'Charting counts toward wild-target charging: cascades after charting can make the new inner targets wild and add one extra wild target. Only constellations score; clears of three or more stars score nothing but build the chain that multiplies the next constellation.' : isWerewolf(settings.mode) ? 'Every constellation has 3 inner, 2 middle and 1 outer target. Chain clears turn adjacent targets wild. Completing a constellation after a clear makes the next inner-ring targets wild. Only constellations score; clears of three or more stars score nothing but build the chain that multiplies the next constellation.' : 'Fill every target with its matching star colour. Three or more equal stars clear space.');
   options.button('Reset to defaults', () => { settings = { ...DEFAULT_SETTINGS }; selectInnerRing(settingsRings()); saveSettings(); });
-  panel.controls('navigation', [
+  const replayBindings = [
     { id: 'ringOut', label: 'Select outer ring', defaultKey: 'arrowup' },
     { id: 'ringIn', label: 'Select inner ring', defaultKey: 'arrowdown' },
     { id: 'ccw', label: 'Rotate left', defaultKey: 'arrowleft' },
@@ -558,7 +558,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     { id: 'selectRing4', label: 'Select ring 4', defaultKey: '4' },
     { id: 'pause', label: 'Pause', defaultKey: 'escape' },
     ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })),
-  ]);
+  ];
+  panel.controls('navigation', replayBindings);
   historyGroup(panel, history, [
     { label: 'Score', value: g => isWerewolf(settings.mode) ? String(g.score) : g.score.toFixed(2) },
     { label: 'Constellations', value: g => String(g.constellations) },
@@ -613,6 +614,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   // An old replay's 1/2/1 booch rule stays with the run taken over, not with the next one started.
   replays.onTakeOver = () => { savedSettings = null; boochEnds = false; delete settings.boochEnds; delete settings.boochOpens; };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayBindings;
   replays.fingerprint = () => stateText(game, running, finished, selected, runSeed, board, banked, startTime, timerElapsedBeforeBoard,
     incomingRadius, fastDrop, dealAt, scenes, sceneStart);
   return { frame, dispose: () => { disposeMobile(); if (running) end('Stopped'); replays.dispose(); sounds.dispose(); warning.dispose(); } };

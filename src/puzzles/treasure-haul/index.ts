@@ -1,3 +1,4 @@
+import { Store as PreferenceStore } from '../../core/storage';
 import { artworkCanvas, artworkRevision, artworkScale, drawImage, paintArtwork } from '../../core/artwork';
 // Treasure Haul presentation and session controls. Pieces float upward into the net;
 // earned chests and practice drills share the same board animations. Rules live in logic.ts.
@@ -11,7 +12,7 @@ import type { RatingScale } from '../../core/duty/ratings';
 import { LAIR_HAUL_CUTOFFS, twoMinuteScore } from '../../core/duty/gauntlet-ratings';
 import { historyGroup } from '../../core/history';
 import { ReplayRecorder, stateText, type PuzzleReplay, type ReplaySettingsCodec } from '../../core/replay';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, replayControls } from '../../core/controls';
 import { copyText, pasteText } from '../../core/clipboard';
 import type { InputEvent } from '../../core/input';
 import type { Option } from '../../core/panel';
@@ -253,6 +254,7 @@ function tint(img: HTMLImageElement): HTMLCanvasElement {
 const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
 
 export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
+  const displayPreferences = new PreferenceStore('treasure-haul');
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
   const [images] = await Promise.all([Images.load(imageUrls, upscaledUrls), loadGameFont()]);
@@ -1252,7 +1254,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     return { label: 'Time left', ms, countdown: true, warn: running && ms < 10000 };
   });
 
-  panel.controls('treasure-haul', [
+  const replayBindings = [
     { id: 'pause', label: 'Pause / resume', defaultKey: 'Escape' },
     { id: 'left', label: 'Move left', defaultKey: 'ArrowLeft' },
     { id: 'right', label: 'Move right', defaultKey: 'ArrowRight' },
@@ -1260,7 +1262,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     { id: 'down', label: 'Move down', defaultKey: 'ArrowDown' },
     { id: 'swap', label: 'Swap pieces', defaultKey: 'Space' },
     ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })),
-  ]);
+  ];
+  panel.controls('treasure-haul', replayBindings);
   const session = panel.session();
   const inChallenges = () => mode === 'spawn' || mode === 'rubies' || mode === 'clear';
   const challenge = (): Challenge => (mode === 'clear' ? clearPack : mode === 'rubies' ? 'rubies' : 'spawn');
@@ -1424,20 +1427,20 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   panel.settings.group('Display')
     .select('Artwork', ARTWORK, () => artwork, (value) => {
       artwork = value;
-      store.set('artwork', artwork);
-    }, { title: 'Choose the board and piece artwork. Haunted Seas uses classic pieces with haunted chests.' })
+      displayPreferences.set('artwork', artwork);
+    }, { keepsSession: true, title: 'Choose the board and piece artwork. Haunted Seas uses classic pieces with haunted chests.' })
     .toggle('Show coin progress', () => showCoinProgress, (on) => {
       showCoinProgress = on;
-      store.set('showCoinProgress', on);
-    }, { hidden: () => !chestMode(), title: 'Show coins toward the next chest in the sidebar.' })
+      displayPreferences.set('showCoinProgress', on);
+    }, { keepsSession: true, hidden: () => !chestMode(), title: 'Show coins toward the next chest in the sidebar.' })
     .toggle('Show waiting chests', () => showWaitingChests, (on) => {
       showWaitingChests = on;
-      store.set('showWaitingChests', on);
-    }, { hidden: () => !chestMode(), title: 'Show the number of waiting chests in the sidebar.' })
+      displayPreferences.set('showWaitingChests', on);
+    }, { keepsSession: true, hidden: () => !chestMode(), title: 'Show the number of waiting chests in the sidebar.' })
     .toggle('Show emerald sight lines', () => showEmeraldSightLines, (on) => {
       showEmeraldSightLines = on;
-      store.set('showEmeraldSightLines', on);
-    }, { title: 'Hover over an emerald to highlight its diagonals and the pieces along them; chests are passed over.' });
+      displayPreferences.set('showEmeraldSightLines', on);
+    }, { keepsSession: true, title: 'Hover over an emerald to highlight its diagonals and the pieces along them; chests are passed over.' });
   panel.settings.group('Training').toggle('Impossible chests', () => impossibleChests, (on) => {
     impossibleChests = on;
     store.set('impossibleChests', on);
@@ -1464,10 +1467,10 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     showEmeraldSightLines = false;
     impossibleChests = false;
     store.set('impossibleChests', impossibleChests);
-    store.set('showCoinProgress', showCoinProgress);
-    store.set('artwork', artwork);
-    store.set('showWaitingChests', showWaitingChests);
-    store.set('showEmeraldSightLines', showEmeraldSightLines);
+    displayPreferences.set('showCoinProgress', showCoinProgress);
+    displayPreferences.set('artwork', artwork);
+    displayPreferences.set('showWaitingChests', showWaitingChests);
+    displayPreferences.set('showEmeraldSightLines', showEmeraldSightLines);
     store.set('coinsPerChest', coinsPerChest);
     store.set('mode', mode);
     store.set('round', roundSecs);
@@ -1533,6 +1536,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     savedReplaySettings = null;
   };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls(replayBindings, { swap: ['enter'] });
   replays.fingerprint = () => stateText(board, chestSupply, chestMeter, running, finished, active, roundEnd, timers.map((t) => t.at));
 
   // Opening a replay file ends a game in progress, as its Stop button would.

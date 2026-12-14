@@ -3,7 +3,7 @@ import { seedControls } from '../../core/seeds';
 import { Images } from '../../core/assets';
 import { SoundBank } from '../../core/audio';
 import { copyText, pasteText } from '../../core/clipboard';
-import { keyMatches } from '../../core/controls';
+import { keyMatches, fixedKeyMatches, replayControls } from '../../core/controls';
 import { drawGameText, drawPauseLabel, floatAt, gameFont, gameTextBox, loadGameFont } from '../../core/game-text';
 import { historyGroup } from '../../core/history';
 import type { InputEvent, Point } from '../../core/input';
@@ -439,7 +439,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
           else if (keyMatches(event.key, 'alchemistry', 'anticlockwise', 'z')) rotate(false, now);
           else {
             const offsets: Record<string, Cell> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
-            const offset = offsets[event.key];
+            const direction = ['Left', 'Right', 'Up', 'Down'].find(dir => fixedKeyMatches(event.key, `cursor${dir}`, `arrow${dir.toLowerCase()}`));
+            const offset = direction ? offsets[`arrow${direction.toLowerCase()}`] : undefined;
             if (offset) { const x = Math.max(0, selected[0] + offset[0]), y = Math.max(0, selected[1] + offset[1]); if (valid(x, y)) selected = [x, y]; }
           }
         }
@@ -510,11 +511,12 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   panel.settings.group('Rules').hint(() => `Difficulty ${difficulty}: ${OVERLAP[difficulty]}% overlapping tubes. Bonus unlocks at 3; multifill at 5; quicksilver at 6. Fill all ${board.goal} slots to finish. Broken bottles stay on the belt.`);
   panel.settings.group('Fidelity notes').hint(() => 'Tube and bottle probabilities, special-piece accumulation and raw scores follow the game. The independent bottle-color shuffle is seeded for replays. Online difficulty assignment and ocean-wide ratings are unavailable. Particle scatter and gleam positions are approximated. See docs/alchemistry.md for remaining questions.');
   panel.settings.group('Colors').hint(() => 'Red + yellow = orange. Red + blue = purple. Yellow + blue = green. Three primaries make brown sludge and break bottles. Quicksilver fills any bottom label.');
-  panel.controls('alchemistry', [
+  const replayBindings = [
     { id: 'fill', label: 'Fill bottles', defaultKey: 'Space' }, { id: 'clockwise', label: 'Rotate clockwise', defaultKey: 'x' },
     { id: 'anticlockwise', label: 'Rotate anticlockwise', defaultKey: 'z' }, { id: 'pause', label: 'Pause', defaultKey: 'Escape' },
     ...[...SHAPE_KEYS, ...LABEL_KEYS].map(({ id, label, defaultKey }) => ({ id, label, defaultKey })),
-  ]);
+  ];
+  panel.controls('alchemistry', replayBindings);
   historyGroup(panel, () => store.history(historyKey()), [
     { label: 'Score', value: g => String(g.score) }, { label: 'Bottles', value: g => String(g.bottles) },
     { label: 'Fills', value: g => String(g.fills) }, { label: 'Result', value: g => String(g.result) },
@@ -532,6 +534,12 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   replays.openEnded = creating;
   replays.onTakeOver = () => { savedSettings = null; };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayControls(
+    [...replayBindings,
+    { id: 'cursorLeft', defaultKey: 'arrowleft' },
+    { id: 'cursorRight', defaultKey: 'arrowright' },
+    { id: 'cursorUp', defaultKey: 'arrowup' },
+    { id: 'cursorDown', defaultKey: 'arrowdown' }]);
   replays.fingerprint = () => stateText(board, running, saved, outcome, startAt, fills, broken, labels, bestFill, selected, rotation,
     dropAt, clearAt, refillAt, settledAt, finishAt);
   preview();

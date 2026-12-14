@@ -277,13 +277,14 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   settings.select('Difficulty', options, () => difficulty, value => { difficulty = value; store.set('difficulty', value); });
   settings.hint(() => 'Levels 5–8 have the same visible board rules. Difficulty stays fixed for each practice bolt.');
   panel.settings.group('Accuracy notes').hint(() => 'Offline shuttle draws follow the game’s built-in probabilities. Supplied draw sequences and performance ratings are unverified. Groups, threads and chains are measured directly.');
-  panel.controls('weaving', [
+  const replayBindings = [
     { id: 'left', label: 'Slide left', defaultKey: 'arrowleft' },
     { id: 'right', label: 'Slide right', defaultKey: 'arrowright' },
     { id: 'batten', label: 'Batten', defaultKey: 'space' },
     { id: 'pause', label: 'Pause', defaultKey: 'escape' },
     ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })),
-  ]);
+  ];
+  panel.controls('weaving', replayBindings);
   panel.results(() => finished ? { title: result, rows: [
     ['Score', shownScore().toFixed(2)], ['Points', points.toFixed(2)],
     ['Groups cleared', String(groups)], ['Threads cleared', String(threads)], ['Shuttles placed', String(moves)],
@@ -325,6 +326,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   replays.openEnded = creating;
   replays.onTakeOver = () => { savedDifficulty = null; savedMode = null; };
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = replayBindings;
   replays.fingerprint = () => stateText(board, running, finished, moves, groups, threads, longestChain, largestGroup, startAt, pressed);
   return { frame, dispose() { if (running) finish('Stopped'); replays.dispose(); sounds.dispose(); } };
 }) satisfies PuzzleFactory;

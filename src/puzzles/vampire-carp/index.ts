@@ -832,7 +832,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   );
 
   const session = panel.session();
-  panel.controls('vampire-carp', [
+  const replayBindings = [
     { id: 'pause', label: 'Pause / resume', defaultKey: 'Escape' },
     { id: 'flip', label: 'Flip piece', defaultKey: 'Z' },
     { id: 'rotateLeft', label: 'Rotate anticlockwise', defaultKey: 'X' },
@@ -840,7 +840,8 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
     ...[1,2,3].map((n) => ({ id: `piece${n}`, label: `Select piece ${n}`, defaultKey: String(n) })),
     { id: 'place', label: 'Place piece', defaultKey: 'Space' },
     ...PAINT_KEYS.map(({ id, label, defaultKey }) => ({ id, label, defaultKey })),
-  ]);
+  ];
+  panel.controls('vampire-carp', replayBindings);
   session.select(
     'Carpentry',
     [
@@ -1252,6 +1253,7 @@ export default (async ({ screen, input, panel, store, ticks, setReplayTime }) =>
   }
 
   // What decides how the game goes on; replays check it after every recorded input.
+  replays.controls = () => replayBindings.map(binding => ({ ...binding, defaultKey: inputVersion < 8 && binding.id === 'flip' ? LEGACY_KEYS.flip : inputVersion < 8 && binding.id === 'place' ? LEGACY_KEYS.place : binding.defaultKey }));
   replays.fingerprint = () => stateText(stats, boardIndex, boardActive, timePassed, speedRng.snapshot());
 
   // Opening a replay file ends a game in progress, as its Stop button would.

@@ -52,6 +52,16 @@ describe('settings edited during a session', () => {
     expect(panel.beforeChange).not.toHaveBeenCalled();
   });
 
+  it('can change an artwork dropdown without abandoning the running session', () => {
+    const { group, panel, elements } = setup(); let artwork = 'vampirate';
+    group.select('Artwork', [{ value: 'vampirate', label: 'Vampirate' }, { value: 'classic', label: 'Classic' }],
+      () => artwork, value => { artwork = value; }, { keepsSession: true });
+    const select = elements.find(e => e.className === 'panel-select')!;
+    select.value = '1'; select.dispatchEvent(new Event('change'));
+    expect(artwork).toBe('classic');
+    expect(panel.beforeChange).not.toHaveBeenCalled();
+  });
+
   it.each(['number', 'range', 'text'] as const)('retains the new %s value through the session lock', kind => {
     const { group, elements } = setup(); let value: number | string = kind === 'text' ? 'old' : 0;
     if (kind === 'text') group.text('Value', () => String(value), v => { value = v; });

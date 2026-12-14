@@ -5,6 +5,8 @@ import type { Panel } from './panel';
 /** A stopped simulation clock: pauses add no time or input to the saved replay. */
 export class SessionPause {
   paused = false;
+  /** Queue any puzzle-specific input reset for its next simulation step. */
+  onPause?: () => void;
   private stoppedAt = 0;
   private offset = 0;
   private replay = false;
@@ -37,6 +39,7 @@ export class SessionPause {
       this.paused = true;
       this.releases = [...this.held].map((key) => ({ type: 'keyup', key }));
       this.held.clear();
+      this.onPause?.();
     }
   }
 
