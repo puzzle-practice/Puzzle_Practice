@@ -1393,7 +1393,7 @@ describe('preset Treasure Haul drills', () => {
     const { readReplayFile } = await import('../core/replay-storage');
     const { decodeReplayBlob } = await import('../core/replay');
     const tape = (await decodeReplayBlob((await readReplayFile(replay))!))!;
-    expect(tape).toMatchObject({ settingsVersion: 14, settings: { trainingRules: 8, impossibleChests: true } });
+    expect(tape).toMatchObject({ settingsVersion: 15, settings: { trainingRules: 8, impossibleChests: true } });
     toggles.get(setting)!(false);
     const data = JSON.parse(exportAll()).data;
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
@@ -1451,7 +1451,7 @@ describe('preset Treasure Haul drills', () => {
     const finalStats = stats();
     if (pack === 'edges') expect(finalStats[0]).toContainEqual(['Chests cleared', '1', expect.any(String)]);
     const [replay] = await listReplayFiles('treasure-haul');
-    expect(replay.settingsVersion).toBe(14);
+    expect(replay.settingsVersion).toBe(15);
     const data = JSON.parse(exportAll()).data;
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
     expect(await captured.recorders[0].playAt(replay.at, replay.runId)).toBe(true);
@@ -1613,7 +1613,7 @@ describe('Rubies spawn mode', () => {
     expect((results()[0] as { rows: string[][] }).rows).toContainEqual(['Ruby score', String(points)]);
     await replayWrites.idle();
     const [replay] = await listReplayFiles('treasure-haul');
-    expect(replay.settingsVersion).toBe(14);
+    expect(replay.settingsVersion).toBe(15);
     const data = JSON.parse(exportAll()).data;
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
     const recorder = captured.recorders[0];
@@ -1687,7 +1687,7 @@ describe('Treasure Haul vacant-board chest wait', () => {
     const expectedStats = stats();
     await replayWrites.idle();
     const [replay] = await listReplayFiles('treasure-haul');
-    expect(replay.settingsVersion).toBe(14);
+    expect(replay.settingsVersion).toBe(15);
     const data = JSON.parse(exportAll()).data;
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
     const recorder = captured.recorders[0];
@@ -4177,8 +4177,70 @@ describe('seed controls for every puzzle', () => {
   });
 });
 
+describe('Rumble Baron bludgeon', () => {
+  it('selects the Baron, lands its furballs and reproduces the punch in replay', async () => {
+    const { BARON_TYPE } = await import('./rumble/gloves');
+    const updates = vi.spyOn(RumbleMatch.prototype, 'update');
+    const store = new Store('rumble'); store.set('mode', 'Create');
+    store.set('create', { rows: 0, bludgeon: BARON_TYPE, colours: 255, length: 8, width: 9, randomColours: false, randomSize: false, drops: false, side: 'left', bruises: 0 });
+    const { panel, buttons, selections } = panelHarness();
+    let now = 100;
+    const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./rumble/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1] }, panel, store, ticks: () => now,
+      setReplayTime: (time: number | null) => { if (time !== null) now = time; } } as unknown as PuzzleContext);
+    selections.get('Settings:Your bludgeon:Bludgeon')!(BARON_TYPE);
+    buttons.get('Play::Start')!(); instance.frame([]);
+    buttons.get('Play:Punch:Punch! (P)')!();
+    for (let i = 0; i < 200; i++) { now += 25; instance.frame([]); }
+    const cells = () => (updates.mock.contexts.at(-1)! as RumbleMatch).player.board.cells;
+    const after = [...cells()];
+    expect(after).toContain(ball(FURBALL));
+    buttons.get('Play::Start')!(); await replayWrites.idle();
+    const [replay] = await listReplayFiles('rumble');
+    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await captured.recorders[0].playAt(replay.at, replay.runId)).toBe(true);
+    perf.mockReturnValue(replay.duration); instance.frame([]);
+    expect(cells()).toEqual(after);
+    expect(captured.recorders[0].divergedAt).toBeNull();
+    captured.recorders[0].stop();
+    instance.dispose?.();
+  });
+});
+
+describe('Treasure Haul moon option', () => {
+  it('defaults off, persists toggles independently of artwork, and resets off', async () => {
+    const { WerewolfHaulBoard } = await import('./treasure-haul/werewolf');
+    const boards = vi.spyOn(HaulBoard.prototype, 'populate');
+    const store = new Store('treasure-haul');
+    const { panel, buttons, toggles, toggleValues, selections } = panelHarness();
+    const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./treasure-haul/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1] }, panel, store, ticks: () => 100 } as unknown as PuzzleContext);
+    const setting = 'Settings:Rules:Werewolf moons';
+    expect(toggleValues.get(setting)!()).toBe(false);
+    selections.get('Settings:Display:Artwork')!('werewolf');
+    buttons.get('Play::Start')!();
+    expect(boards.mock.contexts.at(-1)).not.toBeInstanceOf(WerewolfHaulBoard);
+    toggles.get(setting)!(true);
+    expect(store.get('werewolfMoons', false)).toBe(true);
+    buttons.get('Play::Start')!();
+    expect(boards.mock.contexts.at(-1)).toBeInstanceOf(WerewolfHaulBoard);
+    selections.get('Settings:Display:Artwork')!('classic');
+    expect(toggleValues.get(setting)!()).toBe(true);
+    toggles.get(setting)!(false);
+    buttons.get('Play::Start')!();
+    expect(boards.mock.contexts.at(-1)).not.toBeInstanceOf(WerewolfHaulBoard);
+    toggles.get(setting)!(true);
+    buttons.get('Settings:Reset:Reset to defaults')!();
+    expect(toggleValues.get(setting)!()).toBe(false);
+    expect(store.get('werewolfMoons', true)).toBe(false);
+    instance.dispose?.();
+  });
+});
+
 describe('Treasure Haul Create mode', () => {
-  it('replays painted pieces and the swaps made on them', async () => {
+  it.each([false, true])('replays painted pieces and swaps with moons %s', async (moons) => {
     const populate = HaulBoard.prototype.populate;
     const boards = vi.spyOn(HaulBoard.prototype, 'populate').mockImplementation(function (this: HaulBoard) {
       populate.call(this);
@@ -4186,6 +4248,7 @@ describe('Treasure Haul Create mode', () => {
     });
     let now = 100;
     const store = new Store('treasure-haul'); store.set('mode', 'create'); store.set('gemRates', [0, 0]);
+    store.set('werewolfMoons', moons);
     const { panel, buttons } = panelHarness();
     const input = { mouse: [-1, -1] as [number, number] };
     const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
@@ -4205,6 +4268,8 @@ describe('Treasure Haul Create mode', () => {
     instance.frame([{ type: 'mousedown', button: 1, pos: input.mouse }]); now += 25;
     run(3000);
     expect(board().cells).not.toContain(RUBY);
+    const moonState = () => 'moons' in board() ? JSON.stringify((board() as import('./treasure-haul/werewolf').WerewolfHaulBoard).moons) : null;
+    const afterMoons = moonState();
     const after = [...board().cells];
     buttons.get('Play::Start')!();
     await replayWrites.idle();
@@ -4213,6 +4278,12 @@ describe('Treasure Haul Create mode', () => {
     expect(await captured.recorders[0].playAt(replay.at, replay.runId)).toBe(true);
     perf.mockReturnValue(replay.duration); instance.frame([]);
     expect(board().cells).toEqual(after);
+    expect(moonState()).toEqual(afterMoons);
+    const { readReplayFile } = await import('../core/replay-storage');
+    const { decodeReplayBlob } = await import('../core/replay');
+    const tape = (await decodeReplayBlob((await readReplayFile(replay))!))!;
+    expect(tape.settings).toMatchObject({ werewolfMoons: moons });
+    expect(captured.recorders[0].divergedAt).toBeNull();
     buttons.get('History:Replays:Stop')!();
     instance.dispose?.();
   });

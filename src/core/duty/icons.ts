@@ -7,6 +7,7 @@ import cursedChests from './media/cursed_chests.png?url';
 import hauntedChests from './media/haunted_chests.png?url';
 import vampirateChests from './media/vampirate_chests.png?url';
 import werewolfChests from './media/werewolf_chests.png?url';
+import werewolfHaulChests from './media/werewolf_chests_th.png?url';
 import coffins from './media/vampirate_patches.png?url';
 import moons from './media/werewolf_moons.png?url';
 import moonStars from './media/werewolf_moons_stars.png?url';
@@ -60,6 +61,9 @@ export const ICONS: Record<string, Icon> = {
   'werewolf-chest-small': frame(werewolfChests, 12, 12, 0),
   'werewolf-chest-medium': frame(werewolfChests, 12, 12, 1),
   'werewolf-chest-large': frame(werewolfChests, 12, 12, 2),
+  'werewolf-haul-chest-small': frame(werewolfHaulChests, 12, 12, 0),
+  'werewolf-haul-chest-medium': frame(werewolfHaulChests, 12, 12, 1),
+  'werewolf-haul-chest-large': frame(werewolfHaulChests, 12, 12, 2),
   'haunted-chest': frame(hauntedChests, 12, 12, 2),
   'vampirate-chest': frame(vampirateChests, 12, 12, 2),
   // Coffins Boarded Up, worst to best.

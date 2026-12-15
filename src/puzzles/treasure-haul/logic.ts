@@ -2,6 +2,8 @@
 // from below. Runs of three coins clear; rubies clear a cross and emeralds clear diagonals.
 // Chests are hauled when their top reaches the top row.
 
+import type { Moon, MoonBlast } from './werewolf';
+
 export const W = 8;
 export const H = 8;
 export const EMPTY = -1;
@@ -47,6 +49,7 @@ export interface Cleared {
 }
 
 export type Step =
+  | { kind: 'moon'; moon: Moon; blast: MoonBlast; cleared: Cleared[]; points: number }
   | { kind: 'rise'; moves: PieceMove[] }
   | { kind: 'haul'; chests: { x: number; piece: number }[]; cleared: Cleared[] }
   | { kind: 'match'; runs: Run[]; cleared: Cleared[]; points: number; chain: number; message: Message | null };
@@ -281,6 +284,12 @@ export class HaulBoard {
 
   constructor(private readonly random: () => number) {}
 
+  protected noteMoveStarted(): void {}
+  protected noteCascading(): void {}
+  protected noteCleared(_x: number, _y: number): void {}
+  protected evolveSettled(): Step | null { return null; }
+  protected moveEnded(): void {}
+
   nextInt(n: number): number {
     return Math.floor(this.random() * n);
   }
@@ -355,6 +364,7 @@ export class HaulBoard {
     const next = this.pending.shift();
     if (next) this.chestList.push(next);
     this.moved = true;
+    this.noteMoveStarted();
     if (upper === RUBY || lower === RUBY || upper === EMERALD || lower === EMERALD) {
       const ruby = upper === RUBY || lower === RUBY;
       const gem = ruby ? RUBY : EMERALD;
@@ -367,11 +377,15 @@ export class HaulBoard {
         const cx = key % W;
         const cy = Math.floor(key / W);
         const piece = this.get(cx, cy);
-        if (piece !== EMPTY) cleared.push({ x: cx, y: cy, piece, delay: dist * 50 });
+        if (piece !== EMPTY) {
+          cleared.push({ x: cx, y: cy, piece, delay: dist * 50 });
+          this.noteCleared(cx, cy);
+        }
         this.set(cx, cy, EMPTY);
         this.scorer.clear(piece);
       }
       this.scorer.finish();
+      this.noteCascading();
       return { kind: 'gem', gem, x, y: gy, cleared };
     }
     this.set(x, y, lower);
@@ -424,12 +438,13 @@ export class HaulBoard {
     if (moves.length) return { kind: 'rise', moves };
     const haul = this.haul();
     if (haul) return haul;
-    return this.match();
+    return this.match() ?? this.evolveSettled();
   }
 
   /** Banks the move's points once the board is still. */
   settle(): number {
     if (!this.moved) return 0;
+    this.moveEnded();
     this.moved = false;
     const points = this.scorer.total;
     if (points > 0) this.scorer.reset();
@@ -567,11 +582,13 @@ export class HaulBoard {
         const piece = this.get(x, y);
         if (piece === EMPTY) continue;
         cleared.push({ x, y, piece, delay: 0 });
+        this.noteCleared(x, y);
         this.set(x, y, EMPTY);
         this.scorer.clear(piece);
       }
     }
     const points = this.scorer.scoreRuns(runs);
+    this.noteCascading();
     return { kind: 'match', runs, cleared, points, chain: this.scorer.chain, message: stepMessage(runs, this.scorer.chain) };
   }
 }

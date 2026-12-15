@@ -34,7 +34,7 @@ import { drawFace, FACE } from '../swordfight/faces';
 import { DEFAULT_STYLE, type NpcStyle } from './npc';
 import { DIR_PREC, H, STEP_Y, VIEW_H, VIEW_W, W, type Point } from './board';
 import { ballInFist, CHARGE_MS, type Fighter, type Shout, PUNCH_STEP_MS, ROTATE_STEP, FINE_STEP, WARN_MS } from './fighter';
-import { BLUDGEONS, colourMapping, FISTS_TYPE, GLOVE_NAMES, HOOK_TYPE } from './gloves';
+import { BARON_TYPE, SELECTABLE_BLUDGEONS, colourMapping, FISTS_TYPE, GLOVE_NAMES, HOOK_TYPE } from './gloves';
 import { BARBARIAN_FACTOR, Match, type MatchSettings, type NpcSettings, type FightRules } from './match';
 import {
   ball, BLOCKED, charged, COLOUR_NAMES, colourOf, dark, EMPTY, FURBALL, isArriving, isBall, isCharged, isDark, isLight, light, ORANGE, plain,
@@ -139,7 +139,7 @@ const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && inRan
 
 function validRoster(value: unknown, max: number): value is NpcSettings[] {
   return Array.isArray(value) && value.length <= max && value.every((npc) => npc && typeof npc === 'object' &&
-    NPC_KINDS.some((o) => o.value === npc.kind) && inRange(npc.skill, 0, 100) && (npc.bludgeon === null || BLUDGEONS.includes(npc.bludgeon)));
+    NPC_KINDS.some((o) => o.value === npc.kind) && inRange(npc.skill, 0, 100) && (npc.bludgeon === null || SELECTABLE_BLUDGEONS.includes(npc.bludgeon)));
 }
 
 function validStyle(value: unknown): value is NpcStyle {
@@ -165,7 +165,7 @@ function validSettings(value: unknown): value is Settings {
     (s.freeplay === undefined || validCreate(s.freeplay)) && validRoster(s.enemyRoster, MAX_ENEMIES) && validRoster(s.allyRoster, MAX_ALLIES) && validStyle(s.ai) && validRules(s.rules) &&
     typeof s.oneFisted === 'boolean' && typeof s.werewolf === 'boolean' && typeof s.rumless === 'boolean' &&
     int(s.damageLevel, 0, 100) && int(s.startRows, 0, 12) && Array.isArray(s.bludgeon) && s.bludgeon.length === 2 &&
-    BLUDGEONS.includes(s.bludgeon[0]) && int(s.bludgeon[1], 0, 255);
+    SELECTABLE_BLUDGEONS.includes(s.bludgeon[0]) && int(s.bludgeon[1], 0, 255);
 }
 
 const KEYS = [
@@ -274,7 +274,7 @@ interface Message {
 const gloveName = (type: number) => GLOVE_NAMES[type] ?? 'Bludgeon';
 const BLUDGEON_CATEGORIES = ['Fists', 'Normal bludgeons', 'Skeleton bone', 'Other bludgeons'];
 const bludgeonCategory = (type: number) => type === FISTS_TYPE ? 0 : type <= 12 || type === 23 ? 1 : type === 13 ? 2 : 3;
-const ORDERED_BLUDGEONS = [...BLUDGEONS].sort((a, b) => bludgeonCategory(a) - bludgeonCategory(b) || gloveName(a).localeCompare(gloveName(b)));
+const ORDERED_BLUDGEONS = [...SELECTABLE_BLUDGEONS].sort((a, b) => bludgeonCategory(a) - bludgeonCategory(b) || gloveName(a).localeCompare(gloveName(b)));
 const orderedBludgeonOptions = ORDERED_BLUDGEONS.map(value => ({ value, label: gloveName(value), group: BLUDGEON_CATEGORIES[bludgeonCategory(value)] }));
 
 const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
@@ -2097,7 +2097,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     value, label: name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()),
   })).sort((a, b) => a.label.localeCompare(b.label));
   const boneOptions = coloursOf('bones_item').map((name, value) => ({ value, label: name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()) })).sort((a, b) => a.label.localeCompare(b.label));
-  const fixedColours = () => spec.bludgeon === FISTS_TYPE || spec.bludgeon === HOOK_TYPE;
+  const fixedColours = () => spec.bludgeon === FISTS_TYPE || spec.bludgeon === HOOK_TYPE || spec.bludgeon === BARON_TYPE;
   const sprinkleCanvas = document.createElement('canvas');
   const SPRINKLE_BALL = 19;
   sprinkleCanvas.width = 9 * SPRINKLE_BALL + SPRINKLE_BALL / 2;
@@ -2313,7 +2313,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const yours = panel.settings.group('Your bludgeon', { hidden: () => mode === 'Aim trainer' });
   yours.select('Bludgeon', orderedBludgeonOptions, () => settings.bludgeon[0],
     (t) => { settings.bludgeon = [t, settings.bludgeon[1]]; save(); }, off);
-  const fixedYours = () => settings.bludgeon[0] === FISTS_TYPE || settings.bludgeon[0] === HOOK_TYPE;
+  const fixedYours = () => settings.bludgeon[0] === FISTS_TYPE || settings.bludgeon[0] === HOOK_TYPE || settings.bludgeon[0] === BARON_TYPE;
   const yourDyes = yours.row(2, { hidden: () => fixedYours() || settings.bludgeon[0] === 13 });
   yourDyes.select('Primary colour', dyeOptions(true), () => settings.bludgeon[1] >> 4,
     (v) => { settings.bludgeon = [settings.bludgeon[0], (v << 4) | (settings.bludgeon[1] & 15)]; save(); }, {
@@ -2324,7 +2324,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   yours.select('Bone colour', boneOptions, () => settings.bludgeon[1] % 7,
     (v) => { settings.bludgeon = [settings.bludgeon[0], v]; save(); }, { hidden: () => settings.bludgeon[0] !== 13 });
   yours.hint(() => {
-    const map = colourMapping(settings.bludgeon[0] === FISTS_TYPE || settings.bludgeon[0] === HOOK_TYPE ? 0 : settings.bludgeon[1]);
+    const map = settings.bludgeon[0] === BARON_TYPE ? [0, 1, 3, 4, 5] : colourMapping(fixedYours() ? 0 : settings.bludgeon[1]);
     return `Pattern colours: ${map.map((c) => COLOUR_NAMES[c]).join(', ')}.`;
   });
 
