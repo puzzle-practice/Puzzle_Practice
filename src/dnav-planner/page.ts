@@ -194,11 +194,24 @@ export function showDnavPlanner(app: HTMLElement): void {
   const back = el('a', 'back', '← All puzzles');
   back.href = '#/';
 
+  const dismissWarning = el('button', 'dp-warning-close', '×');
+  dismissWarning.type = 'button';
+  dismissWarning.setAttribute('aria-label', 'Dismiss scaling warning');
+  const scalingWarning = el('aside', 'dp-warning',
+    el('div', 'dp-warning-copy',
+      el('h2', '', 'Warning: not yet updated for runs larger than 6 people'),
+      el('p', '', 'The fray scaling formula has changed for these runs. The strategies shown may be inaccurate.')),
+    dismissWarning);
+  scalingWarning.setAttribute('aria-label', 'Fray scaling warning');
+  // Dismiss only this page instance so the warning returns on refresh.
+  dismissWarning.addEventListener('click', () => scalingWarning.remove());
+
   app.replaceChildren(
     el('header', 'bar', back, el('h1', '', 'Solo Dnav Planner')),
     el(
       'main',
       'dp',
+      scalingWarning,
       el('p', 'dp-lede', 'Find the quickest way to clear each Dennav solo using the time it takes you to clear constellations.'),
       controls,
       rules(),
