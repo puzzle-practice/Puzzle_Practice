@@ -518,11 +518,11 @@ export class HaulBoard {
   }
 
   /** A random column where a chest fits in the gap at the bottom (HaulBoard.findChestPosition). */
-  findChestPosition(size: number): number {
+  findChestPosition(size: number, firstColumn = 0, endColumn = W): number {
     const { width, height } = CHEST_SIZES[size];
     const gaps = Array.from({ length: W }, (_, x) => this.riseDistance(x, -1));
     const fits: number[] = [];
-    for (let x = 0; x < W - width + 1; x++) {
+    for (let x = firstColumn; x < endColumn - width + 1; x++) {
       let ok = true;
       for (let dx = 0; dx < width; dx++) if (gaps[x + dx] < height) ok = false;
       if (ok) fits.push(x);

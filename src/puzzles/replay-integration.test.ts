@@ -1393,7 +1393,7 @@ describe('preset Treasure Haul drills', () => {
     const { readReplayFile } = await import('../core/replay-storage');
     const { decodeReplayBlob } = await import('../core/replay');
     const tape = (await decodeReplayBlob((await readReplayFile(replay))!))!;
-    expect(tape).toMatchObject({ settingsVersion: 15, settings: { trainingRules: 8, impossibleChests: true } });
+    expect(tape).toMatchObject({ settingsVersion: 16, settings: { trainingRules: 8, impossibleChests: true } });
     toggles.get(setting)!(false);
     const data = JSON.parse(exportAll()).data;
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
@@ -1451,7 +1451,7 @@ describe('preset Treasure Haul drills', () => {
     const finalStats = stats();
     if (pack === 'edges') expect(finalStats[0]).toContainEqual(['Chests cleared', '1', expect.any(String)]);
     const [replay] = await listReplayFiles('treasure-haul');
-    expect(replay.settingsVersion).toBe(15);
+    expect(replay.settingsVersion).toBe(16);
     const data = JSON.parse(exportAll()).data;
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
     expect(await captured.recorders[0].playAt(replay.at, replay.runId)).toBe(true);
@@ -1510,7 +1510,7 @@ describe('Treasure Haul score display', () => {
     const store = new Store('treasure-haul'); store.set('seedMode', false); vi.spyOn(crypto, 'getRandomValues').mockImplementation((values: any) => { values.fill(1234); return values; });
     const factory = (await import('./treasure-haul/index')).default;
     const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
-    for (const mode of ['0', 'chests1', 'chests2', 'spawn', 'rubies', 'clear']) {
+    for (const mode of ['0', 'chests1', 'chests2', 'wolves', 'spawn', 'rubies', 'clear']) {
       store.set('mode', mode);
       const { panel, buttons, toggles, stats, results } = panelHarness();
       const instance = await factory({ screen, input: { mouse: [-1, -1] }, panel, store, ticks: () => 100 } as unknown as PuzzleContext);
@@ -1520,10 +1520,10 @@ describe('Treasure Haul score display', () => {
       expect(labels()).not.toContain('Coins toward next chest');
       expect(labels()).not.toContain('Chests waiting');
       toggles.get('Settings:Display:Show coin progress')!(true);
-      if (mode === 'chests1' || mode === 'chests2') expect(labels()).toContain('Coins toward next chest');
+      if (mode === 'chests1' || mode === 'chests2' || mode === 'wolves') expect(labels()).toContain('Coins toward next chest');
       expect(labels()).not.toContain('Chests waiting');
       toggles.get('Settings:Display:Show waiting chests')!(true);
-      if (mode === 'chests1' || mode === 'chests2') expect(labels()).toContain('Chests waiting');
+      if (mode === 'chests1' || mode === 'chests2' || mode === 'wolves') expect(labels()).toContain('Chests waiting');
       expect(store.get('showCoinProgress', false)).toBe(true);
       expect(store.get('showWaitingChests', false)).toBe(true);
       buttons.get('Play::Start')!();
@@ -1571,7 +1571,7 @@ describe('Rubies spawn mode', () => {
     const factory = (await import('./treasure-haul/index')).default;
     const instance = await factory({ screen, input, panel, store, ticks: () => now,
       setReplayTime: (time: number | null) => { if (time !== null) now = time; } } as unknown as PuzzleContext);
-    selections.get('Play::Mode')!('rubies');
+    selections.get('Settings:Game:Mode')!('rubies');
     expect(store.get('mode', '')).toBe('rubies');
     const swap = (x: number, y: number) => {
       input.mouse = [44 + x * 45 + 10, 205 + (8 - y) * 45 + 10];
@@ -1613,7 +1613,7 @@ describe('Rubies spawn mode', () => {
     expect((results()[0] as { rows: string[][] }).rows).toContainEqual(['Ruby score', String(points)]);
     await replayWrites.idle();
     const [replay] = await listReplayFiles('treasure-haul');
-    expect(replay.settingsVersion).toBe(15);
+    expect(replay.settingsVersion).toBe(16);
     const data = JSON.parse(exportAll()).data;
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
     const recorder = captured.recorders[0];
@@ -1687,7 +1687,7 @@ describe('Treasure Haul vacant-board chest wait', () => {
     const expectedStats = stats();
     await replayWrites.idle();
     const [replay] = await listReplayFiles('treasure-haul');
-    expect(replay.settingsVersion).toBe(15);
+    expect(replay.settingsVersion).toBe(16);
     const data = JSON.parse(exportAll()).data;
     const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
     const recorder = captured.recorders[0];
@@ -4204,6 +4204,83 @@ describe('Rumble Baron bludgeon', () => {
     expect(cells()).toEqual(after);
     expect(captured.recorders[0].divergedAt).toBeNull();
     captured.recorders[0].stop();
+    instance.dispose?.();
+  });
+});
+
+describe('Treasure Haul named presets', () => {
+  it('selects modes in Settings with their artwork and keeps the moon option independent', async () => {
+    const { panel, selections, buttons, toggleValues } = panelHarness();
+    const store = new Store('treasure-haul');
+    const boards = vi.spyOn(HaulBoard.prototype, 'populate');
+    const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./treasure-haul/index')).default;
+    const instance = await factory({ screen, input: { mouse: [-1, -1] }, panel, store, ticks: () => 100 } as unknown as PuzzleContext);
+    expect(selections.has('Play::Mode')).toBe(false);
+    for (const [mode, artwork] of [['wolves', 'werewolf'], ['chests2', 'vampirate'], ['chests1', 'haunted'], ['0', 'classic']]) {
+      selections.get('Settings:Game:Mode')!(mode);
+      expect(store.get('mode', '')).toBe(mode);
+      expect(store.get('artwork', '')).toBe(artwork);
+      expect(toggleValues.get('Settings:Rules:Werewolf moons')!()).toBe(false);
+      buttons.get('Play::Start')!();
+      const board = boards.mock.contexts.at(-1)! as HaulBoard;
+      board.cells.fill(-1);
+      vi.spyOn(board, 'nextInt').mockReturnValue(0);
+      expect(board.findChestPosition(0)).toBe(mode === 'wolves' ? 2 : 0);
+      buttons.get('Play::Start')!();
+    }
+    instance.dispose?.();
+  });
+
+  it.each([false, true])('replays Wolves chest spawns with moons %s and restores Vampire afterwards', async moons => {
+    const placements: number[] = [];
+    const find = HaulBoard.prototype.findChestPosition;
+    vi.spyOn(HaulBoard.prototype, 'findChestPosition').mockImplementation(function (this: HaulBoard, ...args) {
+      const x = find.apply(this, args);
+      if (x >= 0) placements.push(x);
+      return x;
+    });
+
+    const populate = HaulBoard.prototype.populate;
+    const boards = vi.spyOn(HaulBoard.prototype, 'populate').mockImplementation(function (this: HaulBoard) {
+      populate.call(this);
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) this.set(x, y, (x + 2 * y) % 4);
+      this.set(3, 7, RUBY); this.set(4, 7, RUBY);
+    });
+    const store = new Store('treasure-haul');
+    store.set('mode', 'wolves'); store.set('round', 30); store.set('werewolfMoons', moons);
+    store.set('gemRates', [0, 0]); store.set('timings', { swapMs: 0, riseMs: 0, blastMs: 0, chestDelayMs: 0 });
+    const { panel, buttons, selections } = panelHarness();
+    let now = 100;
+    const input = { mouse: [-1, -1] as [number, number] };
+    const screen = new Proxy({ ctx: canvasContext() }, { get: (target, key) => key === 'ctx' ? target.ctx : () => ({ width: 0, height: 0 }) });
+    const factory = (await import('./treasure-haul/index')).default;
+    const instance = await factory({ screen, input, panel, store, ticks: () => now,
+      setReplayTime: (time: number | null) => { if (time !== null) now = time; } } as unknown as PuzzleContext);
+    buttons.get('Play::Start')!();
+    const board = () => boards.mock.contexts.at(-1)! as HaulBoard;
+    const run = (frames: number) => { for (let i = 0; i < frames; i++) { now += 25; instance.frame([]); } };
+    run(100);
+    input.mouse = [44 + 3 * 45 + 10, 215];
+    instance.frame([{ type: 'mousedown', button: 1, pos: input.mouse }]);
+    run(200);
+    expect(placements.length).toBeGreaterThan(0);
+    expect(placements.every(x => x >= 2 && x <= 4)).toBe(true);
+    const after = [...board().cells];
+    buttons.get('Play::Start')!(); await replayWrites.idle();
+    const [replay] = await listReplayFiles('treasure-haul');
+    selections.get('Settings:Game:Mode')!('chests2');
+    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const recorder = captured.recorders[0];
+    expect(await recorder.playAt(replay.at, replay.runId)).toBe(true);
+    perf.mockReturnValue(replay.duration); instance.frame([]);
+    expect(board().cells).toEqual(after);
+    expect(recorder.divergedAt).toBeNull();
+    recorder.stop();
+    buttons.get('Play::Start')!();
+    board().cells.fill(-1);
+    vi.spyOn(board(), 'nextInt').mockReturnValue(0);
+    expect(board().findChestPosition(0)).toBe(0);
     instance.dispose?.();
   });
 });
