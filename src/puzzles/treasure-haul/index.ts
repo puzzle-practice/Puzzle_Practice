@@ -41,11 +41,13 @@ import {
 import { colourAboveChest } from './colour-training';
 import { PAINTABLE, boardCode, boardIssues, fill as fillBoard, paint as paintSquare, paintOf, readBoardCode } from './create';
 import { createDrill, createRubyBoard, rubySpawnScore, type ClearPack } from './training';
+import { WerewolfHaulBoard } from './werewolf';
+import { HaulMoonView } from './werewolf-view';
 import { EndHold } from '../../core/end-hold';
 
 const imageUrls = import.meta.glob<string>('./media/*.png', { eager: true, query: '?url', import: 'default' });
 const soundUrls = import.meta.glob<string>('./sounds/*.mp3', { eager: true, query: '?url', import: 'default' });
-type Sound = 'haul' | 'piece_swap' | 'piece_destroy' | 'big_combo' | 'shiny' | 'ruby' | 'emerald';
+type Sound = 'haul' | 'piece_swap' | 'piece_destroy' | 'big_combo' | 'shiny' | 'ruby' | 'emerald' | 'moon_fire';
 
 const WIDTH = 450;
 /** Squares are 45px (HaulBoardView: 45, 45); the 360x360 board sits at (44, 205) in the panel. */
@@ -103,8 +105,9 @@ const MODES: Option<Mode>[] = [
 const COINS_PER_CHEST = 100;
 /** Keeps historical replay defaults and history keys consistent. */
 const LEGACY_COINS_PER_CHEST = 200;
-type Artwork = 'classic' | 'haunted' | 'vampirate';
+type Artwork = 'classic' | 'haunted' | 'vampirate' | 'werewolf';
 const ARTWORK: Option<Artwork>[] = [
+  { value: 'werewolf', label: 'Werewolf' },
   { value: 'vampirate', label: 'Vampirate' },
   { value: 'haunted', label: 'Haunted Seas' },
   { value: 'classic', label: 'Classic' },
@@ -259,13 +262,15 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const { ticks, setReplayTime } = pause;
   const [images] = await Promise.all([Images.load(imageUrls, upscaledUrls), loadGameFont()]);
   let artwork = store.get<Artwork>('artwork', 'vampirate');
+  let werewolfMoons = store.get<boolean>('werewolfMoons', false);
+  const moonView = new HaulMoonView(images);
   if (!ARTWORK.some((option) => option.value === artwork)) artwork = 'vampirate';
   const img = (name: string) => {
     if (artwork !== 'classic' && (name === 'chest2x2' || name === 'minichest2x2')) {
       return images.get(`${name.slice(0, -3)}_${artwork}2x2`);
     }
-    const alternate = `${name}_vampirate`;
-    return images.get(artwork === 'vampirate' && images.has(alternate) ? alternate : name);
+    const alternate = `${name}_${artwork}`;
+    return images.get(images.has(alternate) ? alternate : name);
   };
   const sounds = new SoundBank<Sound>(soundUrls, () => replays?.isSeeking ?? false);
   const warning = new TimerWarning('vampirate', () => replays?.isSeeking ?? false);
@@ -384,7 +389,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const spawnDrill = () => mode === 'spawn' || mode === 'rubies';
   const colourDrill = () => mode === 'clear' && clearPack === 'efficient' && trainingRules >= 6;
   const scoreLabel = () => mode === 'rubies' ? 'Ruby score' : mode === 'spawn' ? 'Spawn score' : colourDrill() ? 'Clears' : mode === 'clear' ? 'Chests cleared' : chestMode() || mode === '1' || mode === '2' ? 'Chests hauled' : 'Points';
-  const bestKey = () => `${mode}:${mode === 'clear' ? clearPack + ':' : ''}${roundSecs}` +
+  const bestKey = () => `${werewolfMoons ? 'werewolf:' : ''}${mode}:${mode === 'clear' ? clearPack + ':' : ''}${roundSecs}` +
     (coinOnlyDrill() || gemRates.every((rate) => rate === 200 / 308) ? '' : `:gems:${gemRates.join('-')}`) +
     (spawnDrill() && spawnDelay ? ':delay' : '') +
     (chestRules >= 2 && (chestMode() || spawnDrill() || mode === 'clear') ? chestRules === 5 && chestMode() ? ':rules5' : chestRules >= 3 && mode === 'chests2' ? `:rules${Math.min(chestRules, 4)}` : ':rules2' : '') +
@@ -454,6 +459,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     edgeStart = mode === 'clear' && clearPack === 'edges' && trainingRules >= 5 ? {
       seed: rng.snapshot(), tally: { ...tally, chestsByType: [...tally.chestsByType] }, gold, cursor: [...cursor],
     } : null;
+    moonView.reset();
     rng.nextBoard();
     fxRng.seed(JSON.stringify(rng.snapshot()));
     firstClearAt = null;
@@ -468,8 +474,14 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     } else if (mode === 'rubies') {
       board = createRubyBoard(random);
     } else {
-      board = new HaulBoard(random);
+      board = werewolfMoons ? new WerewolfHaulBoard(random) : new HaulBoard(random);
       board.populate();
+    }
+    if (werewolfMoons && !(board instanceof WerewolfHaulBoard)) {
+      const withMoons = new WerewolfHaulBoard(random);
+      withMoons.cells.splice(0, withMoons.cells.length, ...board.cells);
+      withMoons.moons.replenish(withMoons);
+      board = withMoons;
     }
     board.gemRates = coinOnlyDrill() ? [0, 0] : [...gemRates];
     // Rubies starts as if the first clear and its one-second wait have already happened.
@@ -554,7 +566,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       const cells = readBoardCode(command.slice(5));
       if (cells) { board.cells.splice(0, cells.length, ...cells); changed = true; }
     } else if (command === 'generate') {
-      board = new HaulBoard(random);
+      moonView.reset();
+      board = werewolfMoons ? new WerewolfHaulBoard(random) : new HaulBoard(random);
       board.populate();
       board.gemRates = [...gemRates];
       changed = true;
@@ -580,7 +593,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     pasteNote = '';
     warning.reset();
     if (!replays.isPlaying) rng.beginSession(seedMode.next());
-    replays.begin({ mode, clearPack, roundSecs, spawnDelay, gemRates: [...gemRates], coinsPerChest, chestRules, trainingRules, dismissRules, impossibleChests, timings: { ...timings } }, rng.snapshot());
+    replays.begin({ mode, clearPack, roundSecs, spawnDelay, gemRates: [...gemRates], coinsPerChest, chestRules, trainingRules, dismissRules, impossibleChests, werewolfMoons, timings: { ...timings } }, rng.snapshot());
     dismissRequested = false;
     chestSupply = new ChestSupply(coinsPerChest, ticks(), chestRules === 5 && chestMode() ? 'cycle' : mode !== 'chests2' ? 'initial' : chestRules === 4 ? 'wait' : chestRules === 3 ? 'clear' : 'initial', timings.chestDelayMs);
     chestMeter = chestRules >= 2 ? chestSupply.meter : new ChestMeter(coinsPerChest);
@@ -687,7 +700,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
   /** Only Vampire mode has published thresholds; rate its chests at a two-minute pace. */
   function endReport() {
-    const rated = mode === '2' || mode === 'chests2';
+    const rated = !werewolfMoons && (mode === '2' || mode === 'chests2');
     return duty.end({
       mode: inChallenges() ? CHALLENGES.find((c) => c.value === challenge())?.label : MODES.find((m) => m.value === mode)?.label,
       performance: duty.rate(rated ? 'vampirateChests' : null,
@@ -699,7 +712,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         { icon: 'haul-emerald', label: 'emeralds', count: tally.emeralds },
       ] }] : [{ label: spawnDrill() || mode === 'clear' ? 'Chests Cleared' : 'Chests Hauled', items: [
         ...['small', 'medium', 'large'].map((size, i) => ({
-          icon: `${artwork === 'classic' ? 'chest' : `${artwork}-chest`}-${size}`,
+          icon: `${artwork === 'classic' ? 'chest' : artwork === 'werewolf' ? 'werewolf-haul-chest' : `${artwork}-chest`}-${size}`,
           // A completed challenge counts whether or not its chest was hauled.
           label: `${size} chests`, count: spawnDrill() || colourDrill() ? tally.tasksByType[i] : tally.chestsByType[i],
         })),
@@ -849,6 +862,12 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       // The chest's top-left square goes twice: once for the chest and once with its squares.
       for (const chest of step.chests) clearFx({ x: chest.x, y: H - 1, piece: chest.piece, delay: 0 });
       clearSounds(step.cleared);
+      for (const c of step.cleared) clearFx(c);
+    } else if (step.kind === 'moon') {
+      moonView.fire(step.moon, step.blast, ticks());
+      sounds.play('moon_fire');
+      if (step.cleared.length && firstClearAt === null) firstClearAt = ticks();
+      countCleared(step.cleared);
       for (const c of step.cleared) clearFx(c);
     } else {
       if (step.cleared.length && firstClearAt === null) firstClearAt = ticks();
@@ -1060,6 +1079,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       const t = Math.min(1, (now - m.start) / m.duration);
       drawPiece(m.piece, Math.trunc(m.from[0] + (m.to[0] - m.from[0]) * t), Math.trunc(m.from[1] + (m.to[1] - m.from[1]) * t));
     }
+    if (board instanceof WerewolfHaulBoard && !intro) moonView.draw(ctx, board.moons.active, now);
     if (showEmeraldSightLines && board && !intro && stable && actionCount() === 0) drawEmeraldSightLines();
     if (active && board) {
       const cursorImage = img('cursor');
@@ -1227,7 +1247,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
     if (replays.isSeeking || replays.isAdvancing) return;
     screen.fill('#000');
-    if (artwork === 'vampirate') {
+    if (artwork === 'vampirate' || artwork === 'werewolf') {
       // Align the frame with the existing grid so artwork changes preserve pointer and replay positions.
       const sourceTop = TOP - 20;
       const background = img('background');
@@ -1367,7 +1387,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     ...(showWaitingChests ? [['Chests waiting', String(waitingChests()), '—']] : []),
   ] : [])]);
   const duty = dutyDesk(panel, store, 'treasure-haul', 'Treasure Haul', RATING_SCALES, {
-    shown: (id) => id === 'vampirateChests' ? (mode === '2' || mode === 'chests2') : mode === '0',
+    shown: (id) => !werewolfMoons && (id === 'vampirateChests' ? (mode === '2' || mode === 'chests2') : mode === '0'),
   });
   panel.results(() => finished && !hold.holding ? {
     title: 'Treasure Haul results',
@@ -1404,6 +1424,14 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     roundSecs = s;
     store.set('round', s);
   }, {});
+  panel.settings.group('Rules').toggle('Werewolf moons', () => werewolfMoons, (on) => {
+    if (running) stop();
+    board = null;
+    finished = false;
+    moonView.reset();
+    werewolfMoons = on;
+    store.set('werewolfMoons', on);
+  }, { title: 'Enable the two charging moons. Changing this ends the current game.' });
   panel.settings.group('Chests', { hidden: () => !chestMode() })
     .number('Coins per chest', () => coinsPerChest, (v) => {
       coinsPerChest = Math.max(1, Math.round(v));
@@ -1462,6 +1490,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     timings = { ...DEFAULT_TIMINGS };
     store.set('timings', timings);
     artwork = 'vampirate';
+    werewolfMoons = false;
+    store.set('werewolfMoons', false);
     showCoinProgress = false;
     showWaitingChests = false;
     showEmeraldSightLines = false;
@@ -1480,32 +1510,34 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   }, {});
 
   const replaySettingsCodec: ReplaySettingsCodec = {
-    currentVersion: 14,
-    simulatorVersion: 15,
+    currentVersion: 15,
+    simulatorVersion: 16,
     migrate: (version, value) => {
-      if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(version) || !value || typeof value !== 'object') return null;
+      if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(version) || !value || typeof value !== 'object') return null;
       const s = value as Record<string, unknown>;
       return (['0', '1', '2', 'chests1', 'chests2', 'spawn', 'clear'].includes(String(s.mode)) || (version >= 8 && s.mode === 'rubies') || (version >= 14 && s.mode === 'create')) &&
         (version === 1 || (version === 2 ? s.chestRules === 2 : version >= 13 ? s.chestRules === 4 || s.chestRules === 5 : version >= 5 ? s.chestRules === 4 : s.chestRules === 2 || s.chestRules === 3)) &&
         (version < 3 || s.trainingRules === (version >= 12 ? 8 : version >= 11 ? 7 : version >= 10 ? 6 : version >= 9 ? 5 : version >= 7 ? 4 : version === 6 ? 3 : 2)) &&
+        (version < 15 || typeof s.werewolfMoons === 'boolean') &&
         (version < 7 || typeof s.impossibleChests === 'boolean') &&
         (version < 4 || s.dismissRules === 2) &&
         (s.timings === undefined || validTimings(s.timings)) &&
         (s.coinsPerChest === undefined || (Number.isFinite(s.coinsPerChest) && (s.coinsPerChest as number) >= 1)) &&
         ['standard', 'efficient', 'emeralds', 'edges'].includes(String(s.clearPack)) &&
         Number.isFinite(s.roundSecs) && (s.roundSecs as number) >= 0 && typeof s.spawnDelay === 'boolean' &&
-        Array.isArray(s.gemRates) && s.gemRates.length === 2 && s.gemRates.every((n) => Number.isFinite(n) && (n as number) >= 0) ? { ...s, chestRules: version === 1 ? 1 : version === 2 ? 2 : s.chestRules, trainingRules: version < 3 ? 1 : version >= 12 ? 8 : version >= 11 ? 7 : version >= 10 ? 6 : version >= 9 ? 5 : version >= 7 ? 4 : version === 6 ? 3 : 2, dismissRules: version < 4 ? 1 : 2, impossibleChests: version >= 7 ? s.impossibleChests : false } : null;
+        Array.isArray(s.gemRates) && s.gemRates.length === 2 && s.gemRates.every((n) => Number.isFinite(n) && (n as number) >= 0) ? { ...s, chestRules: version === 1 ? 1 : version === 2 ? 2 : s.chestRules, trainingRules: version < 3 ? 1 : version >= 12 ? 8 : version >= 11 ? 7 : version >= 10 ? 6 : version >= 9 ? 5 : version >= 7 ? 4 : version === 6 ? 3 : 2, dismissRules: version < 4 ? 1 : 2, impossibleChests: version >= 7 ? s.impossibleChests : false, werewolfMoons: version >= 15 ? s.werewolfMoons : false } : null;
     },
   };
-  type HaulSettings = { mode: Mode; clearPack: ClearPack; roundSecs: number; spawnDelay: boolean; gemRates: [number, number]; coinsPerChest?: number; chestRules?: 1 | 2 | 3 | 4 | 5; trainingRules?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8; dismissRules?: 1 | 2; impossibleChests?: boolean; timings?: Timings };
+  type HaulSettings = { mode: Mode; clearPack: ClearPack; roundSecs: number; spawnDelay: boolean; gemRates: [number, number]; coinsPerChest?: number; chestRules?: 1 | 2 | 3 | 4 | 5; trainingRules?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8; dismissRules?: 1 | 2; impossibleChests?: boolean; werewolfMoons?: boolean; timings?: Timings };
   let savedReplaySettings: HaulSettings | null = null;
   replays = new ReplayRecorder('treasure-haul', store, panel, ticks, (tape: PuzzleReplay) => {
-    savedReplaySettings ??= { mode, clearPack, roundSecs, spawnDelay, gemRates: [...gemRates], coinsPerChest, chestRules, trainingRules, dismissRules, impossibleChests, timings: { ...timings } };
+    savedReplaySettings ??= { mode, clearPack, roundSecs, spawnDelay, gemRates: [...gemRates], coinsPerChest, chestRules, trainingRules, dismissRules, impossibleChests, werewolfMoons, timings: { ...timings } };
     const settings = tape.settings as HaulSettings;
     chestRules = settings.chestRules ?? 1;
     trainingRules = settings.trainingRules ?? 1;
     impossibleChests = settings.impossibleChests ?? false;
     dismissRules = settings.dismissRules ?? 1;
+    werewolfMoons = settings.werewolfMoons ?? false;
     mode = settings.mode;
     clearPack = settings.clearPack;
     roundSecs = settings.roundSecs;
@@ -1518,6 +1550,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   }, () => {
     if (running) stop();
     if (savedReplaySettings) {
+      werewolfMoons = savedReplaySettings.werewolfMoons ?? false;
       ({ mode, clearPack, roundSecs, spawnDelay, gemRates } = savedReplaySettings);
       chestRules = savedReplaySettings.chestRules ?? 5;
       trainingRules = savedReplaySettings.trainingRules ?? 8;

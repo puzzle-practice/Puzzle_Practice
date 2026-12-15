@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BARON_TYPE, WEREWOLF_TYPE } from './gloves';
 import { DEFAULT_STYLE } from './npc';
 import type { Shaft } from './board';
 import { Match, type MatchSettings } from './match';
@@ -17,6 +18,14 @@ function run(m: Match, ms: number, step = 16): void {
 }
 
 describe('a rumble', () => {
+  it('uses an explicitly selected Baron in werewolf fights without changing other claws', () => {
+    const m = new Match(settings({ werewolf: true, bludgeon: [BARON_TYPE, 255], allyRoster: [], enemyRoster: [
+      { kind: 'Brigand', skill: 0, bludgeon: BARON_TYPE }, { kind: 'Brigand', skill: 0, bludgeon: null },
+    ] }), 7, 0);
+    expect(m.gloves.map(glove => glove.type)).toEqual([BARON_TYPE, BARON_TYPE, WEREWOLF_TYPE]);
+    expect(m.gloves[1].cell(2, 0, true)).toBe(5);
+  });
+
   it('plays out to a result with NPCs shooting and strikes landing', { timeout: 60_000 }, () => {
     const m = new Match(settings(), 12345, 0);
     run(m, 30 * 60_000, 20);

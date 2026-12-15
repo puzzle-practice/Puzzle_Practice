@@ -91,6 +91,16 @@ const GAFF = [
   [0, 0, 0, 1, 1, 1, 3, 3, 2],
 ];
 
+// Ice 20261214083830, Glove.BARON_PROTOTYPE: top row first; 5 is a furball.
+const BARON = [
+  [4, 4, 3, 3, 3, 0, 0, 5, 5],
+  [4, 4, 3, 5, 3, 5, 5, 3, 3],
+  [3, 5, 4, 1, 5, 4, 5, 3, 3],
+  [3, 3, 5, 1, 1, 1, 5, 5, 3],
+  [5, 5, 5, 0, 0, 4, 5, 5, 5],
+  [5, 5, 5, 3, 5, 4, 5, 5, 5],
+];
+
 /** Patterns by bludgeon type, top row first. */
 const PATTERNS: number[][][] = [
   [
@@ -159,6 +169,8 @@ const PATTERNS: number[][][] = [
 export const FISTS_TYPE = 127;
 export const HOOK_TYPE = 126;
 export const WEREWOLF_TYPE = 24;
+// Native type 24 now means the Baron. Keep our historical werewolf type intact for replays.
+export const BARON_TYPE = 25;
 
 /** Bludgeon names. */
 export const GLOVE_NAMES: Record<number, string> = {
@@ -166,11 +178,13 @@ export const GLOVE_NAMES: Record<number, string> = {
   6: 'Rope coils', 7: 'Blackjack', 8: 'Gaff', 9: 'Belaying pin', 10: 'Fish', 11: 'Broken bottle',
   12: 'Hammer', 13: 'Skeleton bone', 14: 'War hammer', 15: 'Banana', 16: 'Coconuts', 17: 'Limes',
   18: 'Mango', 19: 'Pineapple', 20: 'Monkey fists', 21: 'Skull club', 22: "Dragon's fist", 23: 'Shovel',
-  24: 'Werewolf claws', 126: 'Hook', 127: 'Bare fists',
+  24: 'Werewolf claws', 25: 'Grizzled Baron', 126: 'Hook', 127: 'Bare fists',
 };
 
 /** Bludgeons a pirate can own, then the bone, the event ones, the hook and bare fists. */
 export const BLUDGEONS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 23, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 126, 127];
+// Explicit choices include the boss; random pools stay unchanged for historical replays.
+export const SELECTABLE_BLUDGEONS = [...BLUDGEONS, BARON_TYPE];
 /** What brigands and other NPPs fight with. */
 export const NPP_BLUDGEONS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 127];
 
@@ -198,7 +212,11 @@ export class Glove {
   constructor(readonly type: number, readonly colours = 0) {
     let pattern: number[][];
     let c = colours & 0xff;
-    if (type === FISTS_TYPE) {
+    if (type === BARON_TYPE) {
+      pattern = BARON;
+      this.colours = 0;
+      c = 0; // The Baron lands as drawn: no dye permutation or mirror.
+    } else if (type === FISTS_TYPE) {
       pattern = FISTS;
       c = 0;
     } else if (type === HOOK_TYPE) {
@@ -215,7 +233,7 @@ export class Glove {
         const cell = row[mirror ? 8 - x : x];
         if (cell === -1) return -1;
         const unit = cell % 10;
-        return map[unit] + (cell - unit);
+        return (type === BARON_TYPE && unit === 5 ? 5 : map[unit]) + (cell - unit);
       });
     });
   }

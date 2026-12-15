@@ -2,7 +2,7 @@
 // orange for furballs, editing single cells, undo snapshots and rolling the next punch.
 import { Random as RandomImpl, type Random } from '../../core/random';
 import { Board, DIR_PREC, H, W, nextInt, shaftSent, type Point, type Shaft } from './board';
-import { BLUDGEONS, FISTS_TYPE, Glove, HOOK_TYPE, colourMapping } from './gloves';
+import { BARON_TYPE, BLUDGEONS, FISTS_TYPE, Glove, HOOK_TYPE, colourMapping } from './gloves';
 import { BLOCKED, EMPTY, FURBALL, ORANGE, ball, charged, colourOf, dark, isBall, isCharged, isDark, isLight, light } from './pieces';
 
 /** The deepest a starting board can reach: the bottom row knocks a board out. */
@@ -54,7 +54,8 @@ export class SimGlove extends Glove {
   }
 
   override piece(x: number, y: number, strike: boolean): number {
-    return werewolfPiece(super.piece(x, y, strike), this.werewolf);
+    const piece = super.piece(x, y, strike);
+    return this.type === BARON_TYPE ? piece : werewolfPiece(piece, this.werewolf);
   }
 }
 
@@ -464,8 +465,8 @@ export const VIEWER_KINDS = [
   { label: '2 rows of sprinkle', width: 0, length: 0, bruised: false, sprinkle: true },
 ] as const;
 
-/** Bludgeons that ignore the colour byte: bare fists and the hook. */
-export const fixedColours = (type: number): boolean => type === FISTS_TYPE || type === HOOK_TYPE;
+/** Bludgeons that ignore the colour byte: bare fists, the hook and the Baron. */
+export const fixedColours = (type: number): boolean => type === FISTS_TYPE || type === HOOK_TYPE || type === BARON_TYPE;
 
 /**
  * The colour byte that puts orange (the furball) in pattern colour slot `slot` (0-4), unmirrored.

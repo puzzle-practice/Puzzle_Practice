@@ -7,7 +7,7 @@ import { Random } from '../../core/random';
 import type { Sent, Shaft } from './board';
 import { type Look, lookFor } from '../swordfight/faces';
 import { Fighter, type FighterOptions, type SoundName } from './fighter';
-import { BLUDGEONS, colourMapping, FISTS_TYPE, Glove, HOOK_TYPE, NPP_BLUDGEONS, WEREWOLF_TYPE } from './gloves';
+import { BARON_TYPE, BLUDGEONS, colourMapping, FISTS_TYPE, Glove, HOOK_TYPE, NPP_BLUDGEONS, WEREWOLF_TYPE } from './gloves';
 import { NpcBrain, type NpcStyle } from './npc';
 import { SWABBIE_FEMALE_NAMES, SWABBIE_MALE_NAMES, SWABBIE_SURNAMES } from '../swordfight/names';
 
@@ -115,11 +115,11 @@ export class Match {
       const npc = i === 0 ? null : roster[i - 1];
       const kind: Kind = npc ? npc.kind : 'You';
       let glove: Glove;
-      if (!npc) glove = new Glove(settings.werewolf ? WEREWOLF_TYPE : settings.bludgeon[0], settings.bludgeon[1]);
+      if (!npc) glove = new Glove(settings.werewolf && settings.bludgeon[0] !== BARON_TYPE ? WEREWOLF_TYPE : settings.bludgeon[0], settings.bludgeon[1]);
       else {
         // Brigands and barbarians fight with what NPPs carry; others with any bludgeon.
         const pool = kind === 'Brigand' || kind === 'Barbarian' ? NPP_BLUDGEONS : BLUDGEONS;
-        const type = settings.werewolf ? WEREWOLF_TYPE : npc.bludgeon ?? pool[colours.integer(0, pool.length - 1)];
+        const type = settings.werewolf && npc.bludgeon !== BARON_TYPE ? WEREWOLF_TYPE : npc.bludgeon ?? pool[colours.integer(0, pool.length - 1)];
         glove = new Glove(type, type === FISTS_TYPE || type === HOOK_TYPE ? 0 : colours.integer(0, 119));
       }
       this.gloves.push(glove);
