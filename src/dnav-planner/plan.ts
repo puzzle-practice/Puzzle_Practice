@@ -11,6 +11,11 @@ export type TimeId = 'booch' | 'single' | 'cascade' | 'double' | 'triple' | 'bin
 /** Seconds each move takes; 0 or less means the move isn't used. */
 export type Times = Record<TimeId, number> & { consecutive?: Partial<Record<TimeId, number>> };
 
+export interface PlanOptions {
+  /** Booching cannot upgrade the opening 1-2-1 board until a scoring clear has been completed. */
+  boochNeedsScore?: boolean;
+}
+
 /** The moves the player times. Only the Booch has a default; the rest are the player's to fill in. Blank means not used. */
 export const TIME_FIELDS: { id: TimeId; label: string; def: number | '' }[] = [
   { id: 'booch', label: 'Booch', def: 9 },
@@ -28,12 +33,10 @@ interface Move {
   label: string;
   mult: number;
   leaves: number;
-  /** Only ever the last move: nothing is set up to keep playing after it. */
-  final?: boolean;
 }
 
 const MOVES: Move[] = [
-  { id: 'single', label: 'Single', mult: 1, leaves: BOOCH_BOARD, final: true },
+  { id: 'single', label: 'Single', mult: 1, leaves: BOOCH_BOARD },
   { id: 'cascade', label: 'Cascade single', mult: 1, leaves: BOOCH_BOARD },
   { id: 'double', label: 'Double', mult: 2, leaves: BOOCH_BOARD },
   { id: 'triple', label: 'Triple', mult: 3, leaves: TRIPLE_BOARD },
@@ -157,7 +160,7 @@ function movesOf(s: State): string {
  * a tie). Lines that play the same moves count once, at their fastest, so a line that only adds a Booch to a
  * faster one, or plays the same moves in a slower order, is left out.
  */
-export function plan(need: number, times: Times, count = 3): Line[] {
+export function plan(need: number, times: Times, count = 3, options: PlanOptions = {}): Line[] {
   const heap = new Heap();
   const fastest = new Map<string, number>();
   const found: State[] = [];
@@ -170,6 +173,7 @@ export function plan(need: number, times: Times, count = 3): Line[] {
     const seen = fastest.get(keyOf(s));
     if (seen !== undefined && seen < s.t) continue;
     if (s.pts >= need) {
+      if (hasFasterSingleFinish(s, times)) continue;
       const moves = movesOf(s);
       if (!played.has(moves)) {
         played.add(moves);
@@ -177,7 +181,7 @@ export function plan(need: number, times: Times, count = 3): Line[] {
       }
       continue;
     }
-    for (const next of nextStates(s, times)) {
+    for (const next of nextStates(s, times, options)) {
       // A finishing single only ends a line.
       if (next.move === 'Single' && next.pts < need) continue;
       const key = keyOf(next);
@@ -192,19 +196,34 @@ export function plan(need: number, times: Times, count = 3): Line[] {
 }
 
 function duration(s: State, id: TimeId, times: Times): number {
+  // A finishing single has one timing and can end any board.
+  if (id === 'single') return times.consecutive?.single ?? times.single;
   return s.starting ? times[id] : (times.consecutive?.[id] ?? times[id]);
 }
 
-function* nextStates(s: State, times: Times): Generator<State> {
+function* nextStates(s: State, times: Times, options: PlanOptions): Generator<State> {
   const boochTime = duration(s, 'booch', times);
-  if (boochTime > 0 && (!s.starting || s.board !== BOOCH_BOARD)) {
+  // Before the first score this Booch would leave the same board and timings, so omit it.
+  if (boochTime > 0 && (!options.boochNeedsScore || s.pts > 0) && (!s.starting || s.board !== BOOCH_BOARD)) {
     yield { ...s, board: BOOCH_BOARD, t: s.t + boochTime, starting: true,
       booch: s.booch || s.prev === null, prev: s, move: 'Booch' };
   }
   for (const m of MOVES) {
     const time = duration(s, m.id, times);
-    if (time <= 0 || (m.final && s.starting)) continue;
+    if (time <= 0) continue;
     yield step(s, m, time);
+  }
+}
+
+/** A final cascade has no setup value. A finishing single may also avoid its preceding Booch. */
+function hasFasterSingleFinish(end: State, times: Times): boolean {
+  if (end.move !== 'Cascade single') return false;
+  let before = end.prev!;
+  for (;;) {
+    const time = duration(before, 'single', times);
+    if (time > 0 && before.t + time < end.t && before.pts + before.board >= end.pts) return true;
+    if (before.move !== 'Booch') return false;
+    before = before.prev!;
   }
 }
 
@@ -226,7 +245,7 @@ function step(s: State, m: Move, time: number): State {
  * What a line can score next depends only on the board it leaves, so for each moment only the best line
  * ending on each board is kept. A finishing single may end it, since nothing comes after. Null when no timed move fits in the time.
  */
-export function mostWithin(limit: number, times: Times): Line | null {
+export function mostWithin(limit: number, times: Times, options: PlanOptions = {}): Line | null {
   limit = Math.floor(limit);
   const at: Map<string, State>[] = Array.from({ length: limit + 1 }, () => new Map());
   const keep = (s: State) => {
@@ -241,9 +260,9 @@ export function mostWithin(limit: number, times: Times): Line | null {
   let best: State | null = null;
   for (let t = 0; t <= limit; t++) {
     for (const s of at[t].values()) {
-      if (s.pts > 0 && (!best || s.pts > best.pts)) best = s;
+      if (s.pts > 0 && (!best || s.pts > best.pts) && !hasFasterSingleFinish(s, times)) best = s;
       if (s.move === 'Single') continue;
-      for (const next of nextStates(s, times)) keep(next);
+      for (const next of nextStates(s, times, options)) keep(next);
     }
   }
   return best && toLine(best);

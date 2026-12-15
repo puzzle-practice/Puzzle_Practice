@@ -54,7 +54,7 @@ describe('Solo Dnav Planner', () => {
     expect(line.pts).toBe(71 + 125 + 125);
     expect(mostWithin(50, slow)).toBeNull();
     // A finishing single can end the time, but nothing comes after it.
-    expect(mostWithin(300, { ...slow, cascade: -1, single: 100 })).toBeNull();
+    expect(mostWithin(300, { ...slow, cascade: -1, single: 100 })?.pts).toBe(71);
     expect(mostWithin(120, { ...slow, single: 20 })!.steps.map((s) => s.t)).toEqual([100, 120]);
   });
 
@@ -125,10 +125,17 @@ describe('Solo Dnav Planner', () => {
     expect(mostWithin(22, times)).toEqual(line);
   });
 
-  it('cannot use a finishing single at session start or immediately after a Booch', () => {
-    const times: Times = { booch: 9, single: 1, cascade: -1, double: -1, triple: -1, bingo: -1, donkey: -1, vegas: -1 };
-    expect(plan(50, times)).toEqual([]);
-    expect(mostWithin(300, times)).toBeNull();
+  it('can finish at session start or immediately after a Booch with the shared single timing', () => {
+    const times: Times = { booch: 9, single: -1, cascade: -1, double: -1, triple: -1, bingo: -1, donkey: -1, vegas: -1,
+      consecutive: { single: 1 } };
+    expect(plan(50, times)[0].steps).toEqual([{ what: 'Single', move: 'Single', t: 1, pts: 71 }]);
+    const [line] = plan(100, times);
+    expect(line.steps).toEqual([
+      { what: 'Booch', move: 'Booch', t: 9, pts: 0 },
+      { what: 'Single', move: 'Single', t: 10, pts: 125 },
+    ]);
+    expect(mostWithin(10, times)).toEqual(line);
+    expect(plan(100, times, 3, { boochNeedsScore: true })).toEqual([]);
   });
 
   it('does not use consecutive-only clears on the starting board', () => {
@@ -136,5 +143,69 @@ describe('Solo Dnav Planner', () => {
       consecutive: { triple: 1 } };
     expect(plan(200, times)).toEqual([]);
     expect(mostWithin(300, times)).toBeNull();
+  });
+});
+
+
+describe('Booch board setting', () => {
+  const options = { boochNeedsScore: true };
+
+  it('keeps the opening board at 1-2-1 until a scoring clear, in both searches', () => {
+    const times: Times = { ...DEFAULTS, triple: -1, single: -1 };
+    expect(plan(600, times, 1)[0].steps.map(s => s.move)).toEqual(['Booch', 'Donkey']);
+    const [line] = plan(600, times, 1, options);
+    expect(line.steps.map(({ move, pts }) => ({ move, pts }))).toEqual([
+      { move: 'Donkey', pts: 355 }, { move: 'Donkey', pts: 1220 },
+    ]);
+    expect(mostWithin(60, times, options)?.pts).toBe(355);
+    expect(mostWithin(60, times)?.pts).toBe(625);
+  });
+
+  it('still allows a Booch to give 3-2-1 after a scoring clear', () => {
+    const times: Times = { ...DEFAULTS, single: -1, donkey: -1, triple: 10,
+      consecutive: { booch: 2, triple: -1 } };
+    const [line] = plan(500, times, 1, options);
+    expect(line.steps.map(({ move, t, pts }) => ({ move, t, pts }))).toEqual([
+      { move: 'Triple', t: 10, pts: 213 },
+      { move: 'Booch', t: 12, pts: 213 },
+      { move: 'Triple', t: 22, pts: 588 },
+    ]);
+    expect(mostWithin(22, times, options)).toEqual(line);
+  });
+
+  it('also unlocks the Booch board after a cascade single', () => {
+    const times: Times = { ...DEFAULTS, booch: 2, single: -1, cascade: 1, triple: -1, donkey: 10,
+      consecutive: { cascade: -1, donkey: 100 } };
+    const [line] = plan(600, times, 1, options);
+    expect(line.steps.map(s => s.move)).toEqual(['Cascade single', 'Booch', 'Donkey']);
+    expect(line.pts).toBe(71 + 625);
+    expect(mostWithin(13, times, options)).toEqual(line);
+  });
+});
+
+describe('finishing singles', () => {
+  it.each([50, 100, 200, 600, 1000])('omits slower cascade finishes from alternatives for %i points', (need) => {
+    const times: Times = { ...DEFAULTS, booch: 2, single: 5, cascade: 20,
+      consecutive: { booch: 1, single: 3, cascade: 25 } };
+    const lines = plan(need, times);
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      expect(line.steps.at(-1)?.move).not.toBe('Cascade single');
+    }
+  });
+
+  it('retains cascade singles in the middle and replaces the final one with a faster single', () => {
+    const times: Times = { ...DEFAULTS, booch: -1, cascade: 20, single: 5, triple: -1, donkey: -1 };
+    const [line] = plan(300, times);
+    expect(line.steps.map(s => s.move)).toEqual(['Cascade single', 'Cascade single', 'Single']);
+    expect(line.t).toBe(45);
+    expect(mostWithin(60, times)).toEqual(line);
+  });
+
+  it('keeps a cascade finish when faster, or when a finishing single is unavailable', () => {
+    const times: Times = { ...DEFAULTS, booch: -1, cascade: 5, single: 20, triple: -1, donkey: -1 };
+    expect(plan(200, times)[0].steps.at(-1)?.move).toBe('Cascade single');
+    expect(plan(200, { ...times, single: -1 })[0].steps.at(-1)?.move).toBe('Cascade single');
+    expect(plan(50, { ...times, single: 1 })[0].steps.map(s => s.move)).toEqual(['Single']);
   });
 });

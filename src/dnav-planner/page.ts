@@ -110,14 +110,16 @@ export function showDnavPlanner(app: HTMLElement): void {
       store.set(key, value);
       const input = numberInput(`dp-${id}${consecutive ? '-consecutive' : ''}`, value, 1, 300, 'off');
       const context = consecutive ? 'Consecutive' : 'Starting';
-      input.setAttribute('aria-label', `${label} ${context.toLowerCase()} time in seconds`);
+      input.setAttribute('aria-label', id === 'single' ? `${label} time in seconds` : `${label} ${context.toLowerCase()} time in seconds`);
       input.addEventListener('input', () => { store.set(key, input.value); render(); });
       (consecutive ? consecutiveInputs : timeInputs).set(id, input);
       return el('td', '', input);
     };
     const name = el('th', '', label);
     name.scope = 'row';
-    return el('tr', '', name, id === 'single' ? el('td', 'dp-unused', '—') : timing(false), timing(true));
+    const cells = id === 'single' ? [timing(true)] : [timing(false), timing(true)];
+    if (id === 'single') cells[0].colSpan = 2;
+    return el('tr', '', name, ...cells);
   });
   const timeHeaders = ['Combo', 'Starting (s)', 'Consecutive (s)'].map((text) => {
     const header = el('th', '', text);
@@ -165,6 +167,17 @@ export function showDnavPlanner(app: HTMLElement): void {
   const shortLabel = el('label', 'dp-check', short, 'Short notation');
   shortLabel.htmlFor = short.id;
 
+  const boochNeedsScore = el('input');
+  boochNeedsScore.type = 'checkbox';
+  boochNeedsScore.id = 'dp-booch-needs-score';
+  boochNeedsScore.checked = store.get('booch-needs-score') === '1';
+  boochNeedsScore.addEventListener('change', () => {
+    store.set('booch-needs-score', boochNeedsScore.checked ? '1' : '0');
+    render();
+  });
+  const boochLabel = el('label', 'dp-check', boochNeedsScore, 'Booch gives 3-2-1 only after a scoring board');
+  boochLabel.htmlFor = boochNeedsScore.id;
+
   const crewLabel = el('span', 'dp-label', 'Crew size');
   crewLabel.id = 'dp-crew-label';
   const controls = el(
@@ -173,6 +186,7 @@ export function showDnavPlanner(app: HTMLElement): void {
     el('div', 'dp-field', crewLabel, crewGroup),
     timingTable,
     el('p', 'dp-hint', 'Starting: fresh session or after a Booch. Consecutive: dirty board. Blank timings are not used.'),
+    boochLabel,
     el('div', 'dp-check', compactLabel, within, ' s slower than the fastest'),
     shortLabel,
     // Last, so it's nearest the frays when a player scrolls back up mid-run.
@@ -239,6 +253,7 @@ export function showDnavPlanner(app: HTMLElement): void {
       const value = Number.parseInt(input.value, 10);
       times.consecutive[id] = value > 0 ? value : -1;
     }
+    const planOptions = { boochNeedsScore: boochNeedsScore.checked };
     const slack = Math.max(0, Number(within.value) || 0);
     frays.classList.toggle('compact', compact.checked);
     frays.classList.toggle('short-notation', short.checked);
@@ -248,7 +263,7 @@ export function showDnavPlanner(app: HTMLElement): void {
       input.placeholder = String(generalLeave);
       const enemiesLeft = input.value === '' ? generalLeave : Math.max(0, Number.parseInt(input.value, 10) || 0);
       const w = wave(crew, fray, deaths, enemiesLeft);
-      const lines = addBingoFinishes(plan(w.need, times), w.need, times, w.time);
+      const lines = addBingoFinishes(plan(w.need, times, 3, planOptions), w.need, times, w.time);
       details.replaceChildren(
         meta(`${w.wolves.toFixed(2)}`, ` werewolves of Dnav (you fight ${w.shown.join(' or ')})`),
         meta(points(w.need), ` of ${points(w.total)} points ${enemiesLeft ? `to leave at most ${enemiesLeft}` : 'to clear'}`, true),
@@ -257,7 +272,7 @@ export function showDnavPlanner(app: HTMLElement): void {
       options.replaceChildren();
       const fastest = lines[0]?.t ?? 0;
       if (!lines.length || fastest > w.time) {
-        const most = mostWithin(w.time, times);
+        const most = mostWithin(w.time, times, planOptions);
         options.append(most
           ? shortCard(most, w.total, w.need, w.time, enemiesLeft, short.checked)
           : el('p', 'dp-note', TIME_FIELDS.some(({ id }) => id !== 'booch' && (times[id] > 0 || (times.consecutive[id] ?? -1) > 0))
@@ -414,8 +429,8 @@ function rules(): HTMLElement {
     el('h3', '', 'Scoring'),
     p('Every Dnav starts on a 1-2-1 board. Each clear leaves a 3-2-1 or a 4-2-1 board, and what the next clear scores depends on which board it’s played on.'),
     el('div', 'dp-steps-wrap', table),
-    p('A Booch scores nothing and resets to a 3-2-1 board. Starting timings apply at the session start and after any Booch; consecutive timings apply after a scoring move, including a Booch from that dirty board. Bingo, Donkey and Vegas can be played directly or after a Booch.'),
-    p('A cascade single is slower, because you set up the board to keep playing, but can go anywhere. A finishing single is quick but only ever ends a line.'),
+    p('A Booch scores nothing and resets to a 3-2-1 board. With “Booch gives 3-2-1 only after a scoring board” enabled, an opening Booch keeps the 1-2-1 board and is omitted from plans. Starting timings apply at the session start and after any Booch; consecutive timings apply after a scoring move, including a Booch from that dirty board. Bingo, Donkey and Vegas can be played directly or after a Booch.'),
+    p('A cascade single is slower, because you set up the board to keep playing, but can go anywhere. A finishing single can end any board, uses the same timing on fresh and dirty boards, and only ever ends a line.'),
     p('Each werewolf is worth ', code('200'), ' points. The werewolves left are rounded to the nearest whole werewolf, so you never need to clear the last half of one: once less than ', code('100'), ' points are left, the count rounds to 0 and the wave is cleared.'),
     p('Wave size is 200 × pack × werewolf share, unrounded, where pack = max(crew, 4) × 1.3', el('sup', '', 'fray − 1'), ' and share = 0.4 + 0.1 × fray. The game rounds the pack, partly at random, to decide how many werewolves you fight, so that number can be one off. The Dnav you need always uses the unrounded size.'),
     p('The Dnav lasts 2:00 before fray 2. After that it lasts 2:00 + 3:00 \u00d7 survivors \u00f7 crew, so 5:00 if nobody has died. Set Deaths at the top to plan with less time.'),
