@@ -4,6 +4,7 @@
 import { denKind, globalRecords, recordSources, recordsFetched, type GlobalRecord, type RecordSource } from './global-records';
 import { knownRecords, type KnownRecord } from './known-records';
 import type { ExpeditionId } from './records';
+import { thSlots } from './th-records';
 
 /** A record that isn't a best score or most tier 3 chests for a crew size, with its value as the page shows it. */
 export interface SheetRecord {
@@ -89,6 +90,15 @@ export function otherCategories(voyage: ExpeditionId, ocean: string, records: Sh
     const list = categories.get(record.category) ?? [];
     list.push(record);
     categories.set(record.category, list);
+  }
+  if (voyage === 'woodhallow') {
+    for (const { category, crewSize } of thSlots) {
+      const list = categories.get(category) ?? [];
+      if (!list.some((record) => record.crewSize === crewSize)) {
+        list.push({ voyage, ocean, category, ...(crewSize === undefined ? {} : { crewSize }), value: '—' });
+      }
+      categories.set(category, list);
+    }
   }
   for (const list of categories.values()) list.sort((a, b) => (a.crewSize ?? 0) - (b.crewSize ?? 0));
   return categories;

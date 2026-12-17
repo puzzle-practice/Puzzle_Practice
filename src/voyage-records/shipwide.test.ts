@@ -62,4 +62,17 @@ describe('shipwide records', () => {
       }
     }
   });
+
+  it('shows unclaimed TH records without inventing scores, and fills only the submitted slot', () => {
+    const category = 'Best score in one TH DR';
+    const groups = otherCategories('woodhallow', 'emerald', [{
+      voyage: 'woodhallow', ocean: 'emerald', category, crewSize: 4, value: '120', pirates: ['Aster'],
+    }]);
+    const crew = groups.get(category)!;
+    expect(crew.map(({ crewSize }) => crewSize)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+    expect(crew.find(({ crewSize }) => crewSize === 4)?.value).toBe('120');
+    expect(crew.filter(({ value }) => value === '—')).toHaveLength(11);
+    const individual = groups.get(`${category}, one pirate`)!;
+    expect(individual).toEqual([{ voyage: 'woodhallow', ocean: 'emerald', category: `${category}, one pirate`, value: '—' }]);
+  });
 });

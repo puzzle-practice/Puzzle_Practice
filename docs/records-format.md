@@ -70,6 +70,7 @@ My records sends them like this, after a `Data for the records:` line:
 `crewSize` is set and `pirateScores` gives each pirate's part.
 
 - Woodhallow: `Most dire chests in one DR`, `Best forage score in one DR`. For these, the crew is everyone on the duty report, navigators too, and `pirates`/`pirateScores` are the foragers.
+- Woodhallow Treasure Haul: `Most dire chests in one TH DR`, `Best score in one TH DR`, each for entry crew sizes 1–12. The crew includes everyone on the report; `pirates`/`pirateScores` list only the haulers and their contributions. TH uses its exported score; forage scores and chests stay in their existing categories.
 - Cursed Isles: `Most cursed chests in one forage`, `Most cursed chests in one forage, cursed chests only`, `Best score in one duty report`, `Most frays in one entry` (which uses `everyone` instead of shares).
 
 ```json
@@ -79,6 +80,7 @@ My records sends them like this, after a `Data for the records:` line:
 ## One-pirate and other records: no crew size
 
 - Woodhallow: `Best dnav score in one DR, one pirate`, `Best forage score in one DR, one pirate`, `Most DCs in one forage`.
+- Woodhallow Treasure Haul: `Most dire chests in one TH DR, one pirate`, `Best score in one TH DR, one pirate`. These have exactly one pirate and omit `crewSize`, even when that pirate sailed in a larger crew. The two individual records plus the 24 shipwide records make 26 TH slots per ocean.
 - Cursed Isles: `Most cursed chests in one entry, one pirate`, `Most cursed chests in one forage, one pirate`, `Most frays in one entry, one pirate`, `Best score in one duty report, one pirate`, `Best score in one entry, one pirate`, `Most points in one forage, one pirate` (one per forage, named in `notes`).
 - Vampire Lairs: `Most 🎁 in one entry, one pirate`, `Most frays in one entry`, `Most Immortal Chests in one DR, one pirate`, `Best carpentry score`, `Most carpentry holes`, `Most vampire proof`.
 
@@ -96,6 +98,7 @@ A new category can be added the same way: give it a clear name. If every record 
 
 - **Sent in, any category:** save the message or a JSON list of records in this shape as a .txt or .json file, then run `npm run add-records -- <file>`. A folder holding that file plus pictures named `1.png`, `2.jpg`... works too: the pictures go on records 1, 2... in order. See [voyage-records-screenshots.md](voyage-records-screenshots.md). Add `--dry-run` to see what would change first.
 - **Woodhallow duty report records from Gizmo:** `npm run gizmo-records` reads Gizmo's `exported_data/<ocean>/runs/run_*.jsonl` and saves through the same merge.
+  TH reports must explicitly identify `voyage` as `woodhallow`, since Vampire Lairs also have Treasure Haul. The importer selects the best TH chest and score reports independently, both shipwide and individual, retaining the earlier report on a tie. Unclaimed TH slots appear as dashes on the site and in the feed's `emptySlots`; they are not saved as zero-valued records.
 - **By hand:** add a line to `records.json`. `npm test` checks every record.
 
 Older messages and files still work: `Data for the records table:` and `Data for the sheet records:` lines, records with `"kind":"score"` or `"kind":"chests"` instead of `category`, and values written as text (`"value":"260"`).

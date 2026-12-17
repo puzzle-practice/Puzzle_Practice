@@ -37,11 +37,32 @@ The build writes it from `src/voyage-records/records.json` (code in `src/voyage-
     "pirateScores": null, "everyone": null,
     "screenshots": [], "screenshotUrl": null, "videoUrl": null,
     "notes": null, "source": "CI Forages, CI Records tab"
+  }],
+  "emptySlots": [{
+    "id": "woodhallow/emerald/most-dire-chests-in-one-th-dr/4",
+    "voyage": "woodhallow", "ocean": "emerald",
+    "category": "Most dire chests in one TH DR",
+    "crewSize": 4, "value": null
   }]
 }
 ```
 
 Fields that can be missing are `null` (or `[]` for lists), never left out. Screenshot paths are relative to the feed's own URL: `new URL(path, feedUrl)` gives the full link.
+
+## Woodhallow Treasure Haul
+
+The feed supports four new categories:
+
+- `Most dire chests in one TH DR`
+- `Best score in one TH DR`
+- `Most dire chests in one TH DR, one pirate`
+- `Best score in one TH DR, one pirate`
+
+The first two have one record per entry crew size, 1–12. The individual categories use `crewSize: null`, independent of entry size. That makes 26 slots per ocean. `pirateScores` holds each hauler's contribution to that record's metric, in the same order as `pirates`.
+
+Claimed records use the existing `otherRecords` shape, with evidence, date and contributions. Unclaimed slots are listed in the additive `emptySlots` array with `value: null`; they do not represent standing records of zero. Filling a slot removes it from `emptySlots` and adds the same `id` to `otherRecords`. Oceans are those with Woodhallow records in the feed. Existing feed fields and version remain unchanged.
+
+Gizmo clients with a fixed list of supported categories need to add the four TH categories to their checks. Existing forage categories retain their meaning.
 
 ## Checking for new records
 

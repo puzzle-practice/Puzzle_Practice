@@ -88,4 +88,26 @@ describe('records feed', () => {
       for (const shot of record.screenshots) expect(shot).toMatch(/^voyage-records\/screenshots\//);
     }
   });
+
+  it('exposes 26 unclaimed TH slots, then moves submitted records into otherRecords', () => {
+    const slots = feed.emptySlots.filter(({ ocean }) => ocean === 'emerald');
+    expect(slots).toHaveLength(26);
+    expect(slots.filter(({ crewSize }) => crewSize === null)).toHaveLength(2);
+    expect(slots.filter(({ crewSize }) => crewSize !== null)).toHaveLength(24);
+    expect(slots.every(({ value }) => value === null)).toBe(true);
+    expect(new Set(slots.map(({ id }) => id)).size).toBe(26);
+    const category = 'Best score in one TH DR';
+    const filled = recordsFeed({ known: [], other: [{
+      voyage: 'woodhallow', ocean: 'emerald', category, crewSize: 4, value: '120',
+      pirates: ['Aster', 'Birch'], pirateScores: [70, 50], date: '2026-12-17',
+      screenshot: 'voyage-records/screenshots/woodhallow/th.png',
+    }] });
+    expect(filled.emptySlots).toHaveLength(25);
+    expect(filled.emptySlots.some((slot) => slot.category === category && slot.crewSize === 4)).toBe(false);
+    expect(filled.otherRecords[0]).toMatchObject({
+      id: 'woodhallow/emerald/best-score-in-one-th-dr/4', category, crewSize: 4, value: '120',
+      pirates: ['Aster', 'Birch'], pirateScores: [70, 50], date: '2026-12-17',
+      screenshots: ['voyage-records/screenshots/woodhallow/th.png'],
+    });
+  });
 });

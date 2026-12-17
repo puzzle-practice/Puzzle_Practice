@@ -4,6 +4,7 @@
 // records page and the records feed show every category.
 import file from './records.json';
 import type { ExpeditionId } from './records';
+import { TH_CATEGORIES, TH_CREW_SIZES } from './th-records';
 
 export interface GlobalRecord {
   voyage: ExpeditionId;
@@ -89,12 +90,18 @@ export function recordsProblems(records: unknown[]): string[] {
     if (record.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(record.date)) problems.push(`${at}: date must be YYYY-MM-DD`);
     if (record.time != null && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(record.time)) problems.push(`${at}: time must be YYYY-MM-DDTHH:MM or YYYY-MM-DDTHH:MM:SS`);
     if (record.pirateScores !== undefined && (!Array.isArray(record.pirateScores) || record.pirateScores.length !== record.pirates?.length || !record.pirateScores.every(Number.isFinite))) problems.push(`${at}: pirateScores must be one number per pirate`);
+    const th = record.voyage === 'woodhallow' && TH_CATEGORIES.find(({ category }) => category === record.category);
+    if (th) {
+      if (th.individual && record.crewSize !== undefined) problems.push(`${at}: an individual TH record must omit crewSize`);
+      if (!th.individual && !TH_CREW_SIZES.includes(record.crewSize!)) problems.push(`${at}: a shipwide TH record needs a crewSize from 1 to 12`);
+      if (th.individual && record.pirates?.length !== 1) problems.push(`${at}: an individual TH record needs one pirate`);
+    }
     if (record.loot !== undefined && (!Array.isArray(record.loot) || record.loot.length !== 3 || !record.loot.every(Number.isInteger))) problems.push(`${at}: loot must be three whole numbers, tier 3 first`);
     for (const shot of [record.screenshot, ...(record.more ?? [])]) {
       if (shot !== undefined && !/^voyage-records\/screenshots\/[\w./-]+$/.test(shot)) problems.push(`${at}: screenshots must be under voyage-records/screenshots/`);
     }
-    if (record.voyage && record.category && denKind(record as GlobalRecord)) {
-      if (record.crewSize === undefined) problems.push(`${at}: a ${record.category} record needs a crewSize`);
+    if (record.voyage && record.category && (denKind(record as GlobalRecord) || th)) {
+      if (!th && record.crewSize === undefined) problems.push(`${at}: a ${record.category} record needs a crewSize`);
       const key = JSON.stringify([record.voyage, record.ocean, record.crewSize, record.category]);
       if (seen.has(key)) problems.push(`${at}: there is already a ${record.category} record for this voyage, ocean and crew size`);
       seen.add(key);

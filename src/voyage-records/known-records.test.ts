@@ -45,6 +45,19 @@ describe('the records table', () => {
     expect(toKnownRecord({ voyage: 'cursedIsles', ocean: 'emerald', category: 'Most cursed chests in one forage', crewSize: 3, value: 30 })).toBeNull();
     expect(toKnownRecord({ voyage: 'woodhallow', ocean: 'emerald', category: 'Most cursed chests', crewSize: 3, value: 30 })).toBeNull();
   });
+
+  it('validates TH entry sizes and keeps individual records in their own slot', () => {
+    const th = { voyage: 'woodhallow', ocean: 'emerald', category: 'Best score in one TH DR', value: 10 };
+    const individual = { ...th, category: `${th.category}, one pirate`, pirates: ['Aster'] };
+    expect(recordsProblems([{ ...th, crewSize: 1 }, { ...th, crewSize: 12 }, individual])).toEqual([]);
+    expect(recordsProblems([th, { ...th, crewSize: 13 }, { ...individual, crewSize: 1 }, { ...individual, pirates: [] }]))
+      .toEqual([
+        'Record 1: a shipwide TH record needs a crewSize from 1 to 12',
+        'Record 2: a shipwide TH record needs a crewSize from 1 to 12',
+        'Record 3: an individual TH record must omit crewSize',
+        'Record 4: an individual TH record needs one pirate',
+      ]);
+  });
 });
 
 describe('againstRecords', () => {
