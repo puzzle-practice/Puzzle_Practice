@@ -959,9 +959,13 @@ a {
   outline: none;
 }
 
-.vr {
+.vr,
+.vr-send {
   --vr-good: #6fcf97;
   --vr-bad: #f08a8a;
+}
+
+.vr {
   display: flex;
   flex-direction: column;
   gap: 14px;
