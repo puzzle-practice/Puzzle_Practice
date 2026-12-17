@@ -60,3 +60,55 @@ describe("saving through add-records' merge", () => {
     expect(mergeRecords(merged, gizmoRecords(readRun(run)), null).results.map((result) => result.outcome)).toEqual(['kept', 'kept']);
   });
 });
+
+describe('Woodhallow Treasure Haul records', () => {
+  const thReport = (started, rows, voyage = 'woodhallow') => JSON.stringify({ ...JSON.parse(report(started, rows)), voyage });
+  const haul = (pirate, chests, score) => ({ station: 'Treasure Haul', pirate, tokens: [2, 3, chests], score });
+  const reports = () => readRun([
+    thReport(1, [haul('Aster', 8, 20), haul('Birch', 2, 40)]),
+    thReport(2, [haul('Aster', 4, 50), haul('Birch', 3, 30)]),
+    thReport(3, [haul('Cedar', 6, 35), haul('Dahlia', 5, 34), row('Navigating', 'Elm', [1, 0, 0])]),
+  ].join('\n'), 'run_th.jsonl');
+
+  it('keeps chest and score winners independently, with individuals separate from entry sizes', () => {
+    const records = gizmoRecords(reports());
+    expect(records.map(({ category, crewSize, value }) => [category, crewSize, value])).toEqual([
+      [CATEGORIES.thChests, 2, 10], [CATEGORIES.thChests, 3, 11],
+      [CATEGORIES.thScore, 2, 80], [CATEGORIES.thScore, 3, 69],
+      [CATEGORIES.thIndividualChests, undefined, 8], [CATEGORIES.thIndividualScore, undefined, 50],
+    ]);
+    expect(records[2]).toMatchObject({ pirates: ['Aster', 'Birch'], pirateScores: [50, 30] });
+    expect(records[4]).toMatchObject({ pirates: ['Aster'], pirateScores: [8] });
+    expect(records[5]).not.toHaveProperty('crewSize');
+    expect(records[0].source).toContain('run_th.jsonl');
+    expect(mergeRecords([], records, null).results.every(({ outcome }) => outcome === 'added')).toBe(true);
+    expect(mergeRecords(records, records, null).results.every(({ outcome }) => outcome === 'kept')).toBe(true);
+  });
+
+  it('does not confuse TH with foraging or import other voyages or unknown TH reports', () => {
+    for (const voyage of ['vampireLairs', 'cursedIsles', null]) {
+      expect(readRun(thReport(1, [haul('Aster', 100, 500)], voyage))).toEqual([]);
+    }
+    expect(readRun(thReport(1, [haul('Zikato', 100, 500)]))).toEqual([]);
+    expect(readRun(thReport(1, [{ ...haul('Aster', 1, 5), score: null }]))).toEqual([]);
+    expect(gizmoRecords(reports()).some(({ category }) => [CATEGORIES.chests, CATEGORIES.score].includes(category))).toBe(false);
+  });
+
+  it('keeps the earliest TH report on a tie and counts a pirate on two stations once', () => {
+    const data = readRun([
+      thReport(2, [haul('Later', 3, 10)]),
+      thReport(1, [haul('Early', 3, 10), row('Navigating', 'early', [1, 0, 0])]),
+    ].join('\n'));
+    const records = gizmoRecords(data);
+    expect(records).toHaveLength(4);
+    expect(records.every(({ pirates }) => pirates[0] === 'Early')).toBe(true);
+    expect(records.filter(({ crewSize }) => crewSize !== undefined).every(({ crewSize }) => crewSize === 1)).toBe(true);
+  });
+
+  it('rejects malformed TH submissions instead of creating additional slots', () => {
+    const th = { voyage: 'woodhallow', ocean: 'emerald', category: CATEGORIES.thScore, value: 10 };
+    const individual = { ...th, category: CATEGORIES.thIndividualScore, pirates: ['Aster'] };
+    const submissions = [th, { ...th, crewSize: 13 }, { ...individual, crewSize: 1 }, { ...individual, pirates: [] }];
+    expect(mergeRecords([], submissions, null).results.every(({ outcome }) => outcome === 'skipped')).toBe(true);
+  });
+});

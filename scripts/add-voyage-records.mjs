@@ -30,7 +30,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEN_CATEGORIES, RECORDS_FILE, VOYAGES, denKind, formatRecordsFile, readRecordsFile, tidy, writeRecordsFile } from './records-file.mjs';
+import { DEN_CATEGORIES, RECORDS_FILE, TH_CATEGORIES, VOYAGES, denKind, formatRecordsFile, readRecordsFile, tidy, writeRecordsFile } from './records-file.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ignoredPirates = new Set(JSON.parse(readFileSync(join(ROOT, 'src', 'voyage-records', 'ignored-pirates.json'), 'utf8')).map((name) => name.toLowerCase()));
@@ -99,6 +99,10 @@ export function recordProblem(record) {
   if (den && record.crewSize === undefined) return 'crew size is missing';
   if (record.crewSize !== undefined && (!Number.isInteger(record.crewSize) || record.crewSize < 1)) return 'crew size is not a whole number';
   if (den && record.crewSize > MAX_CREW[record.voyage]) return `crews over ${MAX_CREW[record.voyage]} aren't sent in (${record.crewSize} pirates)`;
+  const th = record.voyage === 'woodhallow' && TH_CATEGORIES.find(({ category }) => category === record.category);
+  if (th?.individual && record.crewSize !== undefined) return 'an individual TH record must omit crew size';
+  if (th && !th.individual && (record.crewSize === undefined || record.crewSize > MAX_CREW.woodhallow)) return 'a shipwide TH record needs a crew size from 1 to 12';
+  if (th?.individual && (!Array.isArray(record.pirates) || record.pirates.length !== 1)) return 'an individual TH record needs one pirate';
   if (!Number.isInteger(record.value) || record.value < 0) return 'value is not a whole number';
   if (record.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(record.date)) return 'date is not YYYY-MM-DD';
   if (hasIgnoredCrew(record)) return 'record is not eligible';

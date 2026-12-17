@@ -48,6 +48,8 @@ const SHORT_LABELS: Record<string, string> = {
   'Most frays in one entry': 'Frays in one entry',
   'Most dire chests in one DR': 'Dire chests in one DR',
   'Best forage score in one DR': 'Forage score in one DR',
+  'Most dire chests in one TH DR': 'Dire chests in one TH DR',
+  'Best score in one TH DR': 'Score in one TH DR',
 };
 const POINTS_PER_FORAGE = 'Most points in one forage, one pirate';
 
@@ -88,6 +90,7 @@ function categoryIcon(label: string, voyage: ExpeditionId): HTMLElement | null {
   if (/immortal|chest|forage/i.test(label)) return chestIcon(CHEST_ICONS[voyage][0], expeditions[voyage].chests[0], 1);
   if (/fray/i.test(label)) return emoji('⚔️');
   if (/dnav|navigat/i.test(label)) return emoji('🧭');
+  if (/\bTH DR\b/.test(label)) return emoji('📜');
   if (/duty report/i.test(label)) return emoji('📜');
   if (/carpentry|holes/i.test(label)) return emoji('🔨');
   if (/proof/i.test(label)) return emoji('🛡️');

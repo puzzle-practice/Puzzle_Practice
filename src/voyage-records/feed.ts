@@ -5,6 +5,7 @@
 import { expeditions, type ExpeditionId } from './records';
 import { knownRecords, MAX_SENT_CREW, type KnownRecord } from './known-records';
 import { recordKey, sheetFetched, sheetRecords, sheetSources, screenshotsFor, type SheetRecord, type SheetSource } from './shipwide';
+import { thSlots } from './th-records';
 
 export const FEED_VERSION = 1;
 /** Where the build puts the feed, from the site root. Screenshot paths in it resolve against its URL. */
@@ -62,6 +63,8 @@ export interface RecordsFeed {
   sources: SheetSource[];
   crewSizeRecords: FeedCrewSizeRecord[];
   otherRecords: FeedOtherRecord[];
+  /** Unclaimed TH slots, separate from standing records so they cannot be mistaken for zero scores. */
+  emptySlots: { id: string; voyage: ExpeditionId; ocean: string; category: string; crewSize: number | null; value: null }[];
 }
 
 function slug(text: string): string {
@@ -134,6 +137,14 @@ export function recordsFeed({
     return otherRecord(record, count === 1 ? base : `${base}/${count}`);
   });
 
+  const oceans = new Set([...known, ...other].filter((record) => record.voyage === 'woodhallow').map((record) => record.ocean));
+  const emptySlots = [...oceans].sort().flatMap((ocean) => thSlots.flatMap(({ category, crewSize }) => {
+    const id = ['woodhallow', ocean, slug(category), crewSize ?? 'any'].join('/');
+    return otherRecords.some((record) => record.id === id) ? [] : [{
+      id, voyage: 'woodhallow' as const, ocean, category, crewSize: crewSize ?? null, value: null,
+    }];
+  }));
+
   return {
     version: FEED_VERSION,
     generated: now.toISOString(),
@@ -142,5 +153,6 @@ export function recordsFeed({
     sources: sheetSources,
     crewSizeRecords,
     otherRecords,
+    emptySlots,
   };
 }

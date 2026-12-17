@@ -1,0 +1,6 @@
+[
+  {"category":"Most dire chests in one TH DR","metric":"chests","individual":false},
+  {"category":"Best score in one TH DR","metric":"score","individual":false},
+  {"category":"Most dire chests in one TH DR, one pirate","metric":"chests","individual":true},
+  {"category":"Best score in one TH DR, one pirate","metric":"score","individual":true}
+]

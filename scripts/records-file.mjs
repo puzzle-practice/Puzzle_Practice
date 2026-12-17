@@ -9,6 +9,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const RECORDS_FILE = join(ROOT, 'src', 'voyage-records', 'records.json');
 
 export const VOYAGES = ['woodhallow', 'cursedIsles', 'vampireLairs'];
+export const TH_CATEGORIES = JSON.parse(readFileSync(join(ROOT, 'src', 'voyage-records', 'th-categories.json'), 'utf8'));
 
 /**
  * The categories of the records kept for every crew size from chatlogs, as DEN_CATEGORIES in
