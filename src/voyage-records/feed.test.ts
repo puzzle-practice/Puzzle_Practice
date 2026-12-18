@@ -90,7 +90,10 @@ describe('records feed', () => {
   });
 
   it('exposes 26 unclaimed TH slots, then moves submitted records into otherRecords', () => {
-    const slots = feed.emptySlots.filter(({ ocean }) => ocean === 'emerald');
+    const slots = recordsFeed({
+      known: [{ voyage: 'woodhallow', ocean: 'emerald', crewSize: 1, kind: 'score', value: 1 }],
+      other: [],
+    }).emptySlots.filter(({ ocean }) => ocean === 'emerald');
     expect(slots).toHaveLength(26);
     expect(slots.filter(({ crewSize }) => crewSize === null)).toHaveLength(2);
     expect(slots.filter(({ crewSize }) => crewSize !== null)).toHaveLength(24);
