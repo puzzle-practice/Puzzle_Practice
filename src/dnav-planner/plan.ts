@@ -93,7 +93,9 @@ export interface Wave {
  * 2:00 + 3:00 \u00d7 survivors \u00f7 crew, so each death takes time off.
  */
 export function wave(crew: number, fray: number, deaths = 0, leave = 0): Wave {
-  const pack = Math.max(crew, 4) * 1.3 ** (fray - 1);
+  // Each pirate above six adds 0.6 to the crew used for fray scaling.
+  const scalingCrew = crew > 6 ? 6 + (crew - 6) * 0.6 : Math.max(crew, 4);
+  const pack = scalingCrew * 1.3 ** (fray - 1);
   const share = 0.4 + 0.1 * fray;
   const wolves = pack * share;
   const total = WOLF_POINTS * wolves;
