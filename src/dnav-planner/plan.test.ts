@@ -16,6 +16,30 @@ describe('Solo Dnav Planner', () => {
     expect(wave(4, 2, 3).time).toBe(120);
   });
 
+  it.each([
+    { crew: 4, fray: 2, wolves: 3.12, need: 525, shown: [3, 4] },
+    { crew: 5, fray: 2, wolves: 3.9, need: 681, shown: [4] },
+    { crew: 6, fray: 2, wolves: 4.68, need: 837, shown: [4, 5] },
+    { crew: 7, fray: 2, wolves: 5.148, need: 930, shown: [5] },
+    { crew: 8, fray: 2, wolves: 5.616, need: 1024, shown: [5, 6] },
+    { crew: 12, fray: 2, wolves: 7.488, need: 1398, shown: [7, 8] },
+    { crew: 7, fray: 6, wolves: 24.505338, need: 4802, shown: [24, 25] },
+  ])('sizes fray $fray for $crew pirates', ({ crew, fray, wolves, need, shown }) => {
+    const w = wave(crew, fray);
+    expect(w.wolves).toBeCloseTo(wolves);
+    expect(w.total).toBeCloseTo(wolves * 200);
+    expect(w.need).toBe(need);
+    expect(w.shown).toEqual(shown);
+  });
+
+  it('uses the scaled wave for targets while time still follows the actual crew', () => {
+    expect(wave(7, 2).need).toBe(930);
+    expect(wave(7, 2, 3, 2).need).toBe(530);
+    expect(wave(7, 2, 3).time).toBe(120);
+    expect(wave(7, 3).time).toBe(300);
+    expect(wave(7, 3, 2).time).toBeCloseTo(120 + 180 * 5 / 7);
+  });
+
   it('finds the three fastest lines, fastest first', () => {
     const lines = plan(wave(4, 2).need, DEFAULTS);
     expect(lines.length).toBeGreaterThan(0);

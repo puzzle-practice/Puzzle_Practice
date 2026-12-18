@@ -213,8 +213,8 @@ export function showDnavPlanner(app: HTMLElement): void {
   dismissWarning.setAttribute('aria-label', 'Dismiss scaling warning');
   const scalingWarning = el('aside', 'dp-warning',
     el('div', 'dp-warning-copy',
-      el('h2', '', 'Warning: not yet updated for runs larger than 6 people'),
-      el('p', '', 'The fray scaling formula has changed for these runs. The strategies shown may be inaccurate.')),
+      el('h2', '', 'I think the scaling for runs larger than 6 people is solved'),
+      el('p', '', 'Each pirate above 6 now counts as 0.6 for fray scaling (7 pirates use 6.6). This still needs confirmation.')),
     dismissWarning);
   scalingWarning.setAttribute('aria-label', 'Fray scaling warning');
   // Dismiss only this page instance so the warning returns on refresh.
@@ -432,7 +432,7 @@ function rules(): HTMLElement {
     p('A Booch scores nothing and resets to a 3-2-1 board. With “Booch gives 3-2-1 only after a scoring board” enabled, an opening Booch keeps the 1-2-1 board and is omitted from plans. Starting timings apply at the session start and after any Booch; consecutive timings apply after a scoring move, including a Booch from that dirty board. Bingo, Donkey and Vegas can be played directly or after a Booch.'),
     p('A cascade single is slower, because you set up the board to keep playing, but can go anywhere. A finishing single can end any board, uses the same timing on fresh and dirty boards, and only ever ends a line.'),
     p('Each werewolf is worth ', code('200'), ' points. The werewolves left are rounded to the nearest whole werewolf, so you never need to clear the last half of one: once less than ', code('100'), ' points are left, the count rounds to 0 and the wave is cleared.'),
-    p('Wave size is 200 × pack × werewolf share, unrounded, where pack = max(crew, 4) × 1.3', el('sup', '', 'fray − 1'), ' and share = 0.4 + 0.1 × fray. The game rounds the pack, partly at random, to decide how many werewolves you fight, so that number can be one off. The Dnav you need always uses the unrounded size.'),
+    p('Wave size is 200 × pack × werewolf share, unrounded, where pack = scaling crew × 1.3', el('sup', '', 'fray − 1'), ' and share = 0.4 + 0.1 × fray. Scaling crew is max(crew, 4) up to 6 pirates, then 6 + 0.6 × (crew − 6). The game rounds the pack, partly at random, to decide how many werewolves you fight, so that number can be one off. The Dnav you need always uses the unrounded size.'),
     p('The Dnav lasts 2:00 before fray 2. After that it lasts 2:00 + 3:00 \u00d7 survivors \u00f7 crew, so 5:00 if nobody has died. Set Deaths at the top to plan with less time.'),
     p('Enemies left is the most you want remaining. A blank fray box uses the general value; 0 overrides it to clear that wave. Faster lines can remove extra enemies. Each fray shows up to three of the fastest different lines, or the most you can score if you can\u2019t reach the target in time.'),
   );
