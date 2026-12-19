@@ -2604,6 +2604,14 @@ a {
 }
 
 /* Death rates (#/death-rates). */
+.vr-baron .vr-section-head {
+  flex-wrap: wrap;
+}
+
+.vr-baron .vr-section-head h3 {
+  white-space: nowrap;
+}
+
 .vr-death-table td.vr-death-name {
   font-weight: 500;
 }

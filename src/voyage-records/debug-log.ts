@@ -1,6 +1,7 @@
 import { arrivals, chatEvents, pirateName, winners, type ExpeditionId } from './chat';
 import type { Run } from './records';
 import { isExcludedRun } from './known-records';
+import { BARON_CHALLENGE, BARON_END, baronMessage } from './baron-rates';
 
 /** A positive list: unknown messages are never included in a shared debug log. */
 export const DEBUG_LOG_INCLUDES = [
@@ -80,6 +81,12 @@ function allowedMessage(message: string, voyage: ExpeditionId): string | null {
   // Preserve parser boundaries without exporting a vessel name or an arbitrary message suffix.
   if (/^Going aboard .+$/.test(message)) return 'Ye have left the vessel.';
   if (voyage === 'woodhallow') {
+    const dialogue = baronMessage(message);
+    if (dialogue === BARON_CHALLENGE || BARON_END.has(dialogue) ||
+      /^[\w'-]+! Step up an' face me!$/.test(dialogue) ||
+      /^The Grizzled Baron has beaten [\w'-]+!$/.test(dialogue) ||
+      dialogue === "Grrr! A lucky blow, nothin' more! Send me yer next champion!" ||
+      dialogue === "Bah! I tire o' this one. Who's next?" || dialogue === 'ARRROOOOOOOOOOOOO!') return message;
     if (woodhallow.some((pattern) => pattern.test(message))) return message;
     if (message.startsWith('The crew falls back')) return 'The crew falls back.';
     if (message.startsWith('Ye retreat')) return 'Ye retreat.';

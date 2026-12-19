@@ -34,6 +34,8 @@ export interface Fray {
 }
 
 export interface RunDetails {
+  /** Individual Baron bouts, separate from the six pack frays. */
+  baronBouts?: import('./baron-rates').BaronBout[];
   players: string[];
   crewSize: number | null;
   /** Chests brought aboard, tier 3 to tier 1. */

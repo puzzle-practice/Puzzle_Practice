@@ -1,4 +1,5 @@
 import { alphabetize, elapsedMs, elimination, leftVessel, pirateName, winners, type ChatEvent, type RunDetails, type RunResult } from './chat';
+import { BARON_CHALLENGE, BARON_END, baronMessage, parseBaronBouts } from './baron-rates';
 
 interface Round {
   won: boolean | null;
@@ -29,6 +30,8 @@ export function parseWoodhallow(events: Iterable<ChatEvent>, onEvent?: (event: C
   let ended = false;
   let result = null as RunResult | null;
   let terminalAt = null as number | null;
+  let baron = false;
+  const recorded: ChatEvent[] = [];
 
   for (const event of events) {
     const { message, at } = event;
@@ -37,7 +40,16 @@ export function parseWoodhallow(events: Iterable<ChatEvent>, onEvent?: (event: C
       break;
     }
     if (terminalAt !== null && at !== null && at - terminalAt > 120_000) break;
+    recorded.push(event);
     onEvent?.(event);
+    if (baronMessage(message) === BARON_CHALLENGE) {
+      baron = true;
+      terminalAt = null;
+    }
+    if (BARON_END.has(message)) {
+      ended = true;
+      terminalAt ??= at;
+    }
     const chest = aboard.exec(message);
     if (chest) {
       const kind = (chest[2]?.split(" ")[0] ?? chest[3]).toLowerCase();
@@ -69,7 +81,7 @@ export function parseWoodhallow(events: Iterable<ChatEvent>, onEvent?: (event: C
       terminalAt ??= at;
       continue;
     }
-    if (ended) continue;
+    if (ended || baron) continue;
 
     const winner = winners.exec(message);
     const count = survivors.exec(message);
@@ -117,10 +129,12 @@ export function parseWoodhallow(events: Iterable<ChatEvent>, onEvent?: (event: C
   }
   if (!ended) return null;
   crew = alphabetize(crew ?? []);
+  const baronBouts = parseBaronBouts(recorded, crewSize ?? (crew.length || null));
   // Reaching a later fray confirms earlier wins even across a gap in the log.
   const fraysWon = Math.max(0, ...rounds.map((round, index) => round ? index + Number(round.won === true) : 0));
   return {
     players: crew,
+    ...(baronBouts.length ? { baronBouts } : {}),
     crewSize: crewSize ?? (crew.length || null),
     loot,
     fraysWon,
