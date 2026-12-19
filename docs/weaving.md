@@ -1,7 +1,7 @@
 # Weaving practice
 
 Weaving is available at `#/weaving`. Choose a difficulty before Start. Each session plays one
-bolt at that fixed difficulty, following the current test build (18 October 2026).
+bolt at that fixed difficulty, following test build `20261217204917`.
 Move the shuttle with the mouse or Left/Right; click or press Space to batten. Escape pauses.
 Controls can be rebound in Settings. Completed, booched and stopped bolts have separate results,
 history and replay recordings. Replay playback preserves hover paths, key holds and animation time.
@@ -31,7 +31,10 @@ the initial clears do not count toward the bolt. Initial threads have no sparkle
 
 The starting board and refill sequence use the game's seeded random generator and draw order,
 including the opening discarded shuttle. Sparkles appear in four corners and lose one corner
-after each completed batten. The visible rules for levels five through eight are identical.
+after each completed batten. The board's sparkle value now decays too: surviving threads lose
+one after the entire cascade, before the next shuttle is drawn. A thread clearing in that
+cascade retains its value for that batten; newly drawn threads start at four. Older replays
+retain their original, non-decaying board data. The visible rules for levels five through eight are identical.
 
 ## Practice score
 
@@ -74,7 +77,7 @@ Freeplay mode is a sandbox for showing a setup to someone else. Choose Freeplay 
    contains the local generation rules above. Whether supplied draws always follow exactly that
    distribution is unverified. Offline practice uses the visible local rules without simulated
    delivery delays. A sample of actual shuttle draws at several difficulties would help validate this.
-2. **Scoring:** the installed test client (build `20261211153607`) exposes group sizes, colours,
+2. **Scoring:** the test client (rechecked at build `20261217204917`) exposes group sizes, colours,
    sparkles and chain steps, but no points formula was found in its weaving board, utilities or
    controller. The practice formula above comes from supplied worked examples. Sparkly-thread
    bonuses, any additional booch penalty, labor quality and performance thresholds remain
@@ -98,3 +101,7 @@ difficulties. The checked-in fixture covers 54 games, 2,268 moves and 2,989 reso
 including 37 completed and 17 booched bolts. Tests compare starting boards, every refill, matching
 group coordinates, reed stops, progress and termination. Animation lifecycle tests check that the
 displayed threads remain synchronized through full bolts and that animation locks release.
+
+`scripts/parity/WeavingSparkleParity.java` exports six games from test build `20261217204917`,
+covering 374 battens at difficulties 4, 5 and 8 with sparkle decay enabled and disabled. The
+sparkle fixture checks board values and the sparkle values reported by every cleared group.

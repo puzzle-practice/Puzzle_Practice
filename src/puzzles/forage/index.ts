@@ -286,8 +286,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
    * 10: a timed session ends as its time runs out, even while a board flies in or out; a move
    * already under way still plays out first.
    * 11: boards start without a moon, with a fresh spawn after 4–6 clearing moves.
+   * 12: score crates collected in the same stage smallest first, independent of their columns.
    */
-  const RULES = 11;
+  const RULES = 12;
   let rules = RULES;
   const moonLimit = (): number => rules < 6 ? 2 : settings.maxMoons ?? 1;
   let sessionSeed: ForageReplaySeed | null = null;
@@ -314,7 +315,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const moonSpawning = rules >= 11 && useMoons() ? ':moons-v2' : '';
     const base = (['bb', 'fj', 'cc', 'eq', 'machete', 'shovel', 'monkey'] as const).map((k) => (settings[k] ? 'b' : 'a')).join('') +
       (normalMode() ? settings.normalRatios.join('-') : settings.chestRatios?.join('-') ?? settings.forageLevel) +
-      (settings.ants ? 'ants' : '');
+      (settings.ants ? 'ants' : '') + (normalMode() && rules >= 12 ? ':crate-order:2' : '');
     // Preserve existing scores for the original Gauntlet and Normal round lengths.
     const original = normalMode() ? 0 : 120;
     // Den's five-minute timer keeps its existing scores; 2 minutes and no timer score apart.
@@ -365,7 +366,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         : settings.mode === 'puzzle' || settings.mode === 'create'
           ? {}
           : new GauntletChests(rng, crateWeights(), BANANAS, settings.mode === 'chaos', settings.mode === 'ci' && !!settings.pacedChests, () => clock(), rules >= 3, rules >= 5, chestDelay);
-    const g = new Forage(seed, source, 8, useMoons(), werewolf(), settings.mode === 'create', moonLimit(), rules < 11);
+    const g = new Forage(seed, source, 8, useMoons(), werewolf(), settings.mode === 'create', moonLimit(), rules < 11, rules >= 12);
     // Shovel, machete, monkey, earthquake, ants.
     g.board.allowed = [settings.shovel, settings.machete, settings.monkey, settings.eq, settings.ants];
     if (!normalMode()) g.crateArt = [...CURSED_TILES];

@@ -3692,7 +3692,7 @@ describe('puzzle completion during replay', () => {
         expect(histories[0][0].endsWith(`:den${timer}:moons-v2`)).toBe(den === 'den');
         expect(histories[0][0].endsWith(`:den-exp${timer}:moons-v2`)).toBe(den === 'exp');
         expect(Object.keys(data).some((k) => k.endsWith(':normalBestPerMove'))).toBe(false);
-        expect(replay).toMatchObject({ settingsVersion: 2, simulatorVersion: 11 });
+        expect(replay).toMatchObject({ settingsVersion: 2, simulatorVersion: 12 });
       }
     }
     if (puzzle === 'treasure-haul') {

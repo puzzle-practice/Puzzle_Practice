@@ -8,7 +8,7 @@ describe('Werewolf replay compatibility', () => {
   for (const fixture of parity) {
     it(`seed ${fixture.seed}, difficulty ${fixture.difficulty}: 200 moves`, () => {
       let bonus = 0;
-      const game = new Forage(BigInt(fixture.seed), { beforeMove: (g) => { if (bonus) g.board.bonusMode = bonus; } }, fixture.difficulty, true, true, false, 2, true);
+      const game = new Forage(BigInt(fixture.seed), { beforeMove: (g) => { if (bonus) g.board.bonusMode = bonus; } }, fixture.difficulty, true, true, false, 2, true, false);
       // Preserve the original crate placement rule.
       game.moons!.blocksCrates = true;
       game.moons!.antsCharge = true;

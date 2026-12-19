@@ -35,8 +35,12 @@ export class WeaveBoard {
   groupsCleared = 0;
   /** Freeplay mode: groups to finish the bolt instead of the difficulty's, Infinity for none. */
   goal: number | null = null;
+  // Keep this out of enumerable board state so version-one replay fingerprints stay valid.
+  #sparklesFade: boolean;
+  get sparklesFade(): boolean { return this.#sparklesFade; }
 
-  constructor(difficulty: number, seed: number | bigint) {
+  constructor(difficulty: number, seed: number | bigint, sparklesFade = true) {
+    this.#sparklesFade = sparklesFade;
     this.difficulty = Math.max(0, Math.min(8, Math.trunc(difficulty)));
     this.rng = new BoardRandom(seed);
     for (let row = 7; row < ROWS; row++) for (let col = 0; col < COLS; col++) {
@@ -149,6 +153,11 @@ export class WeaveBoard {
       stages.push({ reed, before, compressed, after: copyGrid(this.pieces), motions, groups });
       this.groupsCleared += groups.length;
       if (!groups.length) break;
+    }
+    // The test client decays surviving threads once, after the entire cascade and before
+    // drawing the next shuttle. Earlier recordings retain their original board data.
+    if (this.sparklesFade) for (const row of this.pieces) for (let col = 0; col < COLS; col++) {
+      if (row[col] !== EMPTY && sparklesOf(row[col]) > 0) row[col] -= 16;
     }
     const complete = this.groupsCleared >= this.target;
     if (!complete) this.fillShuttle();

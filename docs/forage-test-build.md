@@ -69,6 +69,32 @@ sheets retain every original tile pixel.
   the first game only. Practice omits the continuous night ambience.
 - Moon snapshots are kept per animation step, and birth times are tracked during replay seeking.
 
+## Normal forage scoring
+
+Test build `20261217204917` retains the per-crate formula but changes collection order.
+Each collected crate scores its width squared (1 / 4 / 9 for small / medium / large),
+multiplied by its position within the collection step (×1 / ×2 / ×4), and by the number
+of earlier collection steps in that move (×1 / ×1.5 / ×2). Each crate's result is truncated
+to an integer. Crates collected together are sorted smallest first before these bonuses are
+applied, so their left-to-right positions no longer affect the score. Steps with no collected
+crates do not advance the collection-step bonus. Both bonuses reset on the next player move.
+
+For example, two small crates collected together score 1 + 2 = 3 points. Collected in
+successive steps of one move they score 1 + floor(1 × 1.5) = 2. A small and a large collected
+in the same step always score 1 + 18 = 19, whichever is on the left. A small and two medium
+crates score 1 + 8 + 16 = 25.
+Fruit clears do not score directly. Normal practice displays total crate points divided by
+valid moves, including moves that clear nothing. The client's server-side rating and chest
+request scheduling are not included in the downloaded code.
+
+New recordings use simulator version 12. Versions 1–11 preserve left-to-right collection order.
+Normal history and best scores use a separate key for the new scoring rule. Den and Gauntlet
+retain their flat 1 / 2 / 3 crate values and existing score histories.
+
+`scripts/parity/ForageCrateOrderParity.java` calls the current client's collector and scorer
+directly. Its fixture covers all 19 ordered combinations of up to three crates that fit the
+normal nine-cell limit, checking the collected columns and scores independently of the port.
+
 ## Provisional Den ratings
 
 Den and Den (Exp) use report-inferred thresholds, not confirmed game constants.
