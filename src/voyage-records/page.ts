@@ -11,7 +11,7 @@ import { recordsSwitch } from './switch';
 import { againstRecords, claimedRecords, exportRecords, recordsMessage, standingFor, type AgainstRecord, type Standing } from './known-records';
 import { ignoredRun, runId, withoutIgnoredRuns, type IgnoredRun } from './run-preferences';
 import { debugExport, DEBUG_LOG_INCLUDES } from './debug-log';
-import { BARON_PHASES, baronRates, sortBaronRates, type BaronRateColumn } from './baron-rates';
+import { BARON_PHASES, baronRates, baronRateValue, sortBaronRates, type BaronRateColumn } from './baron-rates';
 import {
   DEATH_RATE_MIN_CREW,
   DEATH_RATE_VOYAGES,
@@ -1058,6 +1058,7 @@ function baronRatesSection(allRuns: Run[]): HTMLElement {
     { key: 'pirate', label: 'Pirate' }, { key: 'rate', label: 'Win %' }, { key: 'bouts', label: 'Bouts' },
     { key: 'won', label: 'Defeated Baron' }, { key: 'survived', label: 'Lasted full bout' },
     { key: 'lost', label: 'Lost' },
+    ...BARON_PHASES.map(phase => ({ key: `phase${phase}` as BaronRateColumn, label: `Phase ${phase}` })),
   ];
   const headers = columns.map(column => {
     const sorted = state.baronSort.key === column.key;
@@ -1080,9 +1081,17 @@ function baronRatesSection(allRuns: Run[]): HTMLElement {
     shown.length ? el('div', 'vr-table-wrap', el('table', 'vr-table vr-death-table',
       el('thead', '', el('tr', '', ...headers)),
       el('tbody', '', ...shown.map(rate => el('tr', '',
-        ...columns.map(column => el('td', column.key === 'pirate' ? 'vr-death-name' : 'vr-num',
-          column.key === 'pirate' ? rate.pirate : column.key === 'rate' ? percentFormat.format(rate.rate) : count.format(rate[column.key]),
-        )),
+        ...columns.map(column => {
+          const value = baronRateValue(rate, column.key);
+          const cell = el('td', column.key === 'pirate' ? 'vr-death-name' : 'vr-num',
+            value === null ? '—' : typeof value === 'string' ? value : column.key === 'rate' || column.key.startsWith('phase') ? percentFormat.format(value) : count.format(value),
+          );
+          if (column.key.startsWith('phase')) {
+            const phase = rate.phases[Number(column.key.slice(5)) - 1];
+            cell.title = `${phase.wins} / ${phase.bouts} wins`;
+          }
+          return cell;
+        }),
       ))),
     )) : el('p', 'vr-notes', all.length ? 'No pirate has fought that many bouts yet.' : 'No completed Baron bouts with a known phase in these logs for these filters.'),
     pages > 1 ? el('div', 'vr-pager', turn('Previous', page - 1), el('span', 'vr-page-label', `${page + 1} / ${pages}`), turn('Next', page + 1)) : null,

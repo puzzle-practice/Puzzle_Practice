@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { arrivals, type ChatEvent } from './chat';
-import { BARON_CHALLENGE, baronRates, parseBaronBouts, sortBaronRates } from './baron-rates';
+import { BARON_CHALLENGE, baronRates, baronRateValue, parseBaronBouts, sortBaronRates } from './baron-rates';
 import { deathRates } from './death-rates';
 import { parseExpeditionLog } from './records';
 import { debugLog } from './debug-log';
@@ -67,7 +67,7 @@ describe('Baron rates in voyage logs', () => {
     const run = voyage();
     run.baronBouts!.push({ pirate: 'aster', phase: 6, result: 'Lost' }, { pirate: 'Dahlia', phase: 6, result: null });
     const rates = baronRates([run]);
-    expect(rates.find(rate => rate.pirate === 'Aster')).toEqual({ pirate: 'Aster', bouts: 2, won: 1, survived: 0, lost: 1, rate: 0.5 });
+    expect(rates.find(rate => rate.pirate === 'Aster')).toMatchObject({ pirate: 'Aster', bouts: 2, won: 1, survived: 0, lost: 1, rate: 0.5 });
     expect(rates.find(rate => rate.pirate === 'Birch')?.rate).toBe(1);
     expect(rates.some(rate => rate.pirate === 'Dahlia')).toBe(false);
     expect(baronRates([run], 4).map(rate => rate.pirate)).toEqual(['Birch']);
@@ -80,5 +80,64 @@ describe('Baron rates in voyage logs', () => {
     const run = voyage();
     const filtered = debugLog(run.source!.text, 'woodhallow');
     expect(baronRates(parseExpeditionLog(filtered))).toEqual(baronRates([run]));
+  });
+});
+
+
+describe('six full Baron bouts', () => {
+  const crew = ['Aster', 'Birch', 'Cedar', 'Dahlia', 'Elm', 'Fern'];
+  const fullNight = [
+    arrivals.woodhallow,
+    ...Array.from({ length: 6 }, (_, i) => [
+      i === 5 ? "We've reached their lair! Almost done!" : 'Wolf-kin approach!',
+      'Get ready!', `Game over. Winners: ${crew.join(', ')}.`,
+      `6 o' 6 still standin'! ${i === 5 ? 'Plunder the lair!' : 'To yer stations!'}`,
+    ]).flat(),
+    `Grizzled Baron says, "${BARON_CHALLENGE}"`,
+    // The first champion is not named in the log; the completed bout still occupies phase 1.
+    tired,
+    call('Aster'), tired, call('Birch'), tired,
+    call('Cedar'), 'Game over. Winner: Cedar.', tired,
+    call('Dahlia'), tired, call('Elm'),
+    'Grizzled Baron says, "ARRROOOOOOOOOOOOO!"',
+    "The Baron's howl shakes the island to its roots! Ye flee to the ship while ye still can.",
+    "Trot back to yer vessel to lick yer wounds n' count yer wolfish winnings.",
+    'Ye have taken aboard 675 wolf boxes!', 'Ye have taken aboard 358 lunar lockers!', 'Ye have taken aboard 227 dire chests!',
+  ];
+
+  it('retains the final voyage, infers the unique unnamed champion and counts the sixth-bout howl', () => {
+    const text = ['====== 2026/12/19 ======', ...fullNight.map((message, i) => `[21:${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}] ${message}`)].join('\n');
+    const runs = parseExpeditionLog(text);
+    expect(runs).toHaveLength(1);
+    const [run] = runs;
+    expect(run).toMatchObject({ crewSize: 6, result: 'Won', fraysWon: 6, loot: [227, 358, 675] });
+    expect(run.baronBouts).toEqual(['Fern', 'Aster', 'Birch', 'Cedar', 'Dahlia', 'Elm'].map((pirate, i) => ({ pirate, phase: i + 1, result: 'Survived' })));
+    const rates = baronRates(runs);
+    expect(rates).toHaveLength(6);
+    expect(rates.every(rate => rate.bouts === 1 && rate.rate === 1)).toBe(true);
+    expect(rates.find(rate => rate.pirate === 'Elm')?.phases[5]).toEqual({ bouts: 1, wins: 1, rate: 1 });
+    expect(baronRates(parseExpeditionLog(debugLog(text, 'woodhallow')))).toEqual(rates);
+  });
+
+  it('does not guess an unnamed champion when several crew members remain', () => {
+    expect(parseBaronBouts(events(BARON_CHALLENGE, tired, call('Aster'), tired), 7, [...crew, 'Gorse'])).toEqual([
+      { pirate: 'Aster', phase: 2, result: 'Survived' },
+    ]);
+  });
+
+  it('does not turn a lost sixth bout into a win on a later howl', () => {
+    expect(parseBaronBouts(events(BARON_CHALLENGE, call('Aster'), 'The Grizzled Baron has beaten Aster!', 'ARRROOOOOOOOOOOOO!'), 1)[0].result).toBe('Lost');
+  });
+
+  it('shows percentages per phase, leaves unplayed phases blank and sorts missing values last', () => {
+    const run = voyage();
+    run.baronBouts!.push({ pirate: 'Aster', phase: 3, result: 'Lost' }, { pirate: 'Birch', phase: 3, result: 'Lost' });
+    const rates = baronRates([run]);
+    const aster = rates.find(rate => rate.pirate === 'Aster')!;
+    expect(aster.phases[2]).toEqual({ bouts: 2, wins: 1, rate: 0.5 });
+    expect(baronRateValue(aster, 'phase3')).toBe(0.5);
+    expect(baronRateValue(aster, 'phase1')).toBeNull();
+    expect(sortBaronRates(rates, 'phase3', true).map(rate => rate.pirate)).toEqual(['Aster', 'Birch', 'Cedar']);
+    expect(sortBaronRates(rates, 'phase3', false).map(rate => rate.pirate)).toEqual(['Birch', 'Aster', 'Cedar']);
   });
 });

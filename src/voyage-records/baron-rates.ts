@@ -13,39 +13,68 @@ export function baronMessage(message: string): string {
   return /^(?:The )?Grizzled Baron (?:says|shouts), "(.*)"$/.exec(message)?.[1] ?? message;
 }
 
+export const BARON_HOWL = 'ARRROOOOOOOOOOOOO!';
 export const BARON_CHALLENGE = "You've bested my pack. Now I will face your champion!";
 export const BARON_END = new Set([
   "The Baron's howl shakes the island to its roots! Ye flee to the ship while ye still can.",
   'The Grizzled Baron sends ye on yer way. Every chest be yers!',
 ]);
 
-/** Only observed bouts count; a missing outcome remains unresolved. */
-export function parseBaronBouts(events: Iterable<ChatEvent>, crewSize: number | null): BaronBout[] {
-  const bouts: BaronBout[] = [];
+/** Keep a slot for an unnamed champion so subsequent calls retain their real phases. */
+export function parseBaronBouts(events: Iterable<ChatEvent>, crewSize: number | null, crew: readonly string[] = []): BaronBout[] {
+  type ObservedBout = Omit<BaronBout, 'pirate'> & { pirate: string | null };
+  const bouts: ObservedBout[] = [];
   let active = false;
-  let current: BaronBout | undefined;
+  let current: ObservedBout | undefined;
   const firstPhase = crewSize === null ? null : Math.max(1, 7 - crewSize);
+  const start = (pirate: string | null) => {
+    const phase = firstPhase === null ? null : firstPhase + bouts.length;
+    current = phase === null || phase <= 6 ? { pirate, phase, result: null } : undefined;
+    if (current) bouts.push(current);
+  };
   for (const event of events) {
     const message = baronMessage(event.message);
     if (message === BARON_CHALLENGE) active = true;
     if (!active) continue;
     const champion = /^([\w'-]+)! Step up an' face me!$/.exec(message)?.[1];
-    if (champion) {
-      const phase = firstPhase === null ? null : firstPhase + bouts.length;
-      current = phase === null || phase <= 6 ? { pirate: champion, phase, result: null } : undefined;
-      if (current) bouts.push(current);
-    } else if (current) {
-      const beaten = /^The Grizzled Baron has beaten ([\w'-]+)!$/.exec(message)?.[1];
-      const winner = winners.exec(message)?.[1];
-      if (beaten?.toLowerCase() === current.pirate.toLowerCase()) current.result = 'Lost';
-      else if (message === "Grrr! A lucky blow, nothin' more! Send me yer next champion!") current.result = 'Won';
-      else if (message === "Bah! I tire o' this one. Who's next?") current.result = 'Survived';
-      else if (current.result === null && winner === 'Grizzled Baron') current.result = 'Lost';
-      else if (current.result === null && winner?.toLowerCase() === current.pirate.toLowerCase()) current.result = 'Won';
+    const beaten = /^The Grizzled Baron has beaten ([\w'-]+)!$/.exec(message)?.[1];
+    const rallied = message === "Grrr! A lucky blow, nothin' more! Send me yer next champion!";
+    const tired = message === "Bah! I tire o' this one. Who's next?";
+    const winner = winners.exec(message)?.[1];
+    if (champion) start(champion);
+    else {
+      if (!current && (beaten || rallied || tired || winner)) start(beaten ?? (winner && winner !== 'Grizzled Baron' && !winner.includes(',') ? winner : null));
+      if (current) {
+        if (beaten && (!current.pirate || beaten.toLowerCase() === current.pirate.toLowerCase())) {
+          current.pirate ??= beaten;
+          current.result = 'Lost';
+        } else if (rallied) current.result = 'Won';
+        else if (tired) current.result = 'Survived';
+        else if (current.result === null && winner === 'Grizzled Baron') current.result = 'Lost';
+        else if (current.result === null && winner && (!current.pirate || winner.toLowerCase() === current.pirate.toLowerCase())) {
+          if (!winner.includes(',')) {
+            current.pirate ??= winner;
+            current.result = 'Won';
+          }
+        }
+        // The sixth full bout ends with the howl, without the usual "Who's next?" line.
+        if (message === BARON_HOWL && current.phase === 6 && current.result === null) current.result = 'Survived';
+      }
     }
     if (BARON_END.has(message) || message.endsWith('calls the crew back to the ship. Every chest be yers!')) break;
   }
-  return bouts;
+  // Each pirate is called only once. Infer an unnamed champion only when one crew member remains.
+  const unnamed = bouts.filter(bout => bout.pirate === null);
+  const named = new Set(bouts.flatMap(bout => bout.pirate ? [bout.pirate.toLowerCase()] : []));
+  const remaining = [...new Map(crew.map(name => [name.toLowerCase(), name])).values()].filter(name => !named.has(name.toLowerCase()));
+  if (crewSize === crew.length && unnamed.length === 1 && remaining.length === 1) unnamed[0].pirate = remaining[0];
+  return bouts.flatMap(bout => bout.pirate === null ? [] : [{ ...bout, pirate: bout.pirate }]);
+}
+
+export interface BaronPhaseRate {
+  bouts: number;
+  wins: number;
+  rate: number;
 }
 
 export interface BaronRate {
@@ -55,8 +84,17 @@ export interface BaronRate {
   survived: number;
   lost: number;
   rate: number;
+  phases: BaronPhaseRate[];
 }
-export type BaronRateColumn = keyof BaronRate;
+export type BaronRateColumn = Exclude<keyof BaronRate, 'phases'> | `phase${1 | 2 | 3 | 4 | 5 | 6}`;
+
+export function baronRateValue(rate: BaronRate, key: BaronRateColumn): string | number | null {
+  if (key.startsWith('phase')) {
+    const phase = rate.phases[Number(key.slice(5)) - 1];
+    return phase.bouts ? phase.rate : null;
+  }
+  return rate[key as Exclude<keyof BaronRate, 'phases'>];
+}
 
 /** Beating the Baron or holding him off for the full bout counts as a win. */
 export function baronRates(runs: Iterable<Run>, phase: number | null = null): BaronRate[] {
@@ -66,7 +104,12 @@ export function baronRates(runs: Iterable<Run>, phase: number | null = null): Ba
     for (const bout of run.baronBouts ?? []) {
       if (bout.result === null || bout.phase === null || (phase !== null && bout.phase !== phase)) continue;
       const key = bout.pirate.toLowerCase();
-      const rate = rates.get(key) ?? { pirate: bout.pirate, bouts: 0, won: 0, survived: 0, lost: 0, rate: 0 };
+      const rate = rates.get(key) ?? { pirate: bout.pirate, bouts: 0, won: 0, survived: 0, lost: 0, rate: 0, phases: BARON_PHASES.map(() => ({ bouts: 0, wins: 0, rate: 0 })) };
+      const phaseRate = rate.phases[bout.phase - 1];
+      if (!phaseRate) continue;
+      phaseRate.bouts++;
+      if (bout.result !== 'Lost') phaseRate.wins++;
+      phaseRate.rate = phaseRate.wins / phaseRate.bouts;
       rate.bouts++;
       if (bout.result === 'Won') rate.won++;
       else if (bout.result === 'Survived') rate.survived++;
@@ -80,7 +123,10 @@ export function baronRates(runs: Iterable<Run>, phase: number | null = null): Ba
 
 export function sortBaronRates(rates: readonly BaronRate[], key: BaronRateColumn, descending: boolean): BaronRate[] {
   return [...rates].sort((a, b) => {
-    const order = key === 'pirate' ? a.pirate.localeCompare(b.pirate) : a[key] - b[key];
+    const av = baronRateValue(a, key);
+    const bv = baronRateValue(b, key);
+    if (av === null || bv === null) return Number(av === null) - Number(bv === null) || b.bouts - a.bouts || a.pirate.localeCompare(b.pirate);
+    const order = typeof av === 'string' ? av.localeCompare(String(bv)) : av - Number(bv);
     return (descending ? -order : order) || b.bouts - a.bouts || a.pirate.localeCompare(b.pirate);
   });
 }
