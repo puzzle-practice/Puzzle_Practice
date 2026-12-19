@@ -1047,27 +1047,46 @@ function baronRatesSection(allRuns: Run[]): HTMLElement {
     state.deathFrom || state.deathTo ? button('Clear dates', 'vr-pill', redraw(() => { state.deathFrom = ''; state.deathTo = ''; })) : null,
   );
   const phases = el('div', 'vr-pills',
-    pill('All phases', state.baronPhase === null, redraw(() => { state.baronPhase = null; })),
-    ...BARON_PHASES.map(phase => pill(`Phase ${phase}`, state.baronPhase === phase, redraw(() => { state.baronPhase = phase; }))),
+    pill('All phases', state.baronPhase === null, redraw(() => { state.baronPhase = null; state.baronSort = { key: 'bouts', descending: true }; })),
+    ...BARON_PHASES.map(phase => pill(`Phase ${phase}`, state.baronPhase === phase, redraw(() => { state.baronPhase = phase; state.baronSort = { key: 'bouts', descending: true }; }))),
   );
   const minimums = el('div', 'vr-pills', ...DEATH_MINIMUMS.map(minimum => pill(
     minimum === 1 ? 'Any' : `${minimum}+ bouts`, state.deathMinimum === minimum,
     redraw(() => { state.deathMinimum = minimum; }),
   )));
-  const columns: { key: BaronRateColumn; label: string }[] = [
-    { key: 'pirate', label: 'Pirate' }, { key: 'rate', label: 'Win %' }, { key: 'bouts', label: 'Bouts' },
+  type Column = { key: BaronRateColumn; label: string; percentage?: boolean; phase?: number };
+  const overallColumns: Column[] = [
+    { key: 'pirate', label: 'Pirate' }, { key: 'rate', label: 'Win %', percentage: true }, { key: 'bouts', label: 'Bouts' },
     { key: 'won', label: 'Defeated Baron' }, { key: 'survived', label: 'Lasted full bout' },
-    { key: 'lost', label: 'Lost' },
-    ...BARON_PHASES.map(phase => ({ key: `phase${phase}` as BaronRateColumn, label: `Phase ${phase}` })),
+    { key: 'lost', label: 'Lost' }, { key: 'streak', label: 'Wins since last loss' },
   ];
-  const headers = columns.map(column => {
+  const visiblePhases = BARON_PHASES.filter(phase => state.baronPhase === null || state.baronPhase === phase);
+  const phaseColumns: Column[] = visiblePhases.flatMap(phase => [
+    { key: `phase${phase}` as BaronRateColumn, label: 'Win %', percentage: true, phase },
+    { key: `phase${phase}Streak` as BaronRateColumn, label: 'Wins since last loss', phase },
+  ]);
+  const columns = [...overallColumns, ...phaseColumns];
+  const header = (column: Column) => {
     const sorted = state.baronSort.key === column.key;
     const descending = state.baronSort.descending;
     const sort = button(`${column.label}${sorted ? descending ? ' ▼' : ' ▲' : ''}`, `vr-sort${sorted ? ' is-active' : ''}`, redraw(() => {
       state.baronSort = { key: column.key, descending: sorted ? !descending : column.key !== 'pirate' };
     }));
+    if (column.phase) sort.setAttribute('aria-label', `Phase ${column.phase} ${column.label}${sorted ? descending ? ' ▼' : ' ▲' : ''}`);
     const cell = el('th', column.key === 'pirate' ? '' : 'vr-num', sort);
+    cell.scope = 'col';
     cell.setAttribute('aria-sort', sorted ? descending ? 'descending' : 'ascending' : 'none');
+    return cell;
+  };
+  const overallHeaders = overallColumns.map(column => {
+    const cell = header(column);
+    cell.rowSpan = 2;
+    return cell;
+  });
+  const phaseHeaders = visiblePhases.map(phase => {
+    const cell = el('th', 'vr-num', `Phase ${phase}`);
+    cell.colSpan = 2;
+    cell.scope = 'colgroup';
     return cell;
   });
   const turn = (label: string, target: number) => {
@@ -1079,15 +1098,15 @@ function baronRatesSection(allRuns: Run[]): HTMLElement {
     el('header', 'vr-section-head', el('h3', '', 'Baron win %'), el('div', 'vr-section-tools', dates, minimums)),
     phases,
     shown.length ? el('div', 'vr-table-wrap', el('table', 'vr-table vr-death-table',
-      el('thead', '', el('tr', '', ...headers)),
+      el('thead', '', el('tr', '', ...overallHeaders, ...phaseHeaders), el('tr', '', ...phaseColumns.map(header))),
       el('tbody', '', ...shown.map(rate => el('tr', '',
         ...columns.map(column => {
           const value = baronRateValue(rate, column.key);
           const cell = el('td', column.key === 'pirate' ? 'vr-death-name' : 'vr-num',
-            value === null ? '—' : typeof value === 'string' ? value : column.key === 'rate' || column.key.startsWith('phase') ? percentFormat.format(value) : count.format(value),
+            value === null ? '—' : typeof value === 'string' ? value : column.percentage ? percentFormat.format(value) : count.format(value),
           );
-          if (column.key.startsWith('phase')) {
-            const phase = rate.phases[Number(column.key.slice(5)) - 1];
+          if (column.phase) {
+            const phase = rate.phases[column.phase - 1];
             cell.title = `${phase.wins} / ${phase.bouts} wins`;
           }
           return cell;

@@ -74,6 +74,7 @@ export function parseBaronBouts(events: Iterable<ChatEvent>, crewSize: number | 
 export interface BaronPhaseRate {
   bouts: number;
   wins: number;
+  streak: number;
   rate: number;
 }
 
@@ -83,15 +84,18 @@ export interface BaronRate {
   won: number;
   survived: number;
   lost: number;
+  /** Consecutive completed wins since the latest loss in the included logs. */
+  streak: number;
   rate: number;
   phases: BaronPhaseRate[];
 }
-export type BaronRateColumn = Exclude<keyof BaronRate, 'phases'> | `phase${1 | 2 | 3 | 4 | 5 | 6}`;
+export type BaronRateColumn = Exclude<keyof BaronRate, 'phases'> | `phase${1 | 2 | 3 | 4 | 5 | 6}` | `phase${1 | 2 | 3 | 4 | 5 | 6}Streak`;
 
 export function baronRateValue(rate: BaronRate, key: BaronRateColumn): string | number | null {
-  if (key.startsWith('phase')) {
-    const phase = rate.phases[Number(key.slice(5)) - 1];
-    return phase.bouts ? phase.rate : null;
+  const phaseKey = /^phase([1-6])(Streak)?$/.exec(key);
+  if (phaseKey) {
+    const phase = rate.phases[Number(phaseKey[1]) - 1];
+    return phase.bouts ? (phaseKey[2] ? phase.streak : phase.rate) : null;
   }
   return rate[key as Exclude<keyof BaronRate, 'phases'>];
 }
@@ -99,15 +103,19 @@ export function baronRateValue(rate: BaronRate, key: BaronRateColumn): string | 
 /** Beating the Baron or holding him off for the full bout counts as a win. */
 export function baronRates(runs: Iterable<Run>, phase: number | null = null): BaronRate[] {
   const rates = new Map<string, BaronRate>();
-  for (const run of runs) {
+  const chronological = [...runs].sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity));
+  for (const run of chronological) {
     if (run.expedition !== 'woodhallow') continue;
     for (const bout of run.baronBouts ?? []) {
       if (bout.result === null || bout.phase === null || (phase !== null && bout.phase !== phase)) continue;
       const key = bout.pirate.toLowerCase();
-      const rate = rates.get(key) ?? { pirate: bout.pirate, bouts: 0, won: 0, survived: 0, lost: 0, rate: 0, phases: BARON_PHASES.map(() => ({ bouts: 0, wins: 0, rate: 0 })) };
+      const rate = rates.get(key) ?? { pirate: bout.pirate, bouts: 0, won: 0, survived: 0, lost: 0, streak: 0, rate: 0, phases: BARON_PHASES.map(() => ({ bouts: 0, wins: 0, streak: 0, rate: 0 })) };
       const phaseRate = rate.phases[bout.phase - 1];
       if (!phaseRate) continue;
       phaseRate.bouts++;
+      const won = bout.result !== 'Lost';
+      phaseRate.streak = won ? phaseRate.streak + 1 : 0;
+      rate.streak = won ? rate.streak + 1 : 0;
       if (bout.result !== 'Lost') phaseRate.wins++;
       phaseRate.rate = phaseRate.wins / phaseRate.bouts;
       rate.bouts++;
