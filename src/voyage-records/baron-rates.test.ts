@@ -115,7 +115,7 @@ describe('six full Baron bouts', () => {
     const rates = baronRates(runs);
     expect(rates).toHaveLength(6);
     expect(rates.every(rate => rate.bouts === 1 && rate.rate === 1)).toBe(true);
-    expect(rates.find(rate => rate.pirate === 'Elm')?.phases[5]).toEqual({ bouts: 1, wins: 1, rate: 1 });
+    expect(rates.find(rate => rate.pirate === 'Elm')?.phases[5]).toEqual({ bouts: 1, wins: 1, streak: 1, rate: 1 });
     expect(baronRates(parseExpeditionLog(debugLog(text, 'woodhallow')))).toEqual(rates);
   });
 
@@ -134,10 +134,44 @@ describe('six full Baron bouts', () => {
     run.baronBouts!.push({ pirate: 'Aster', phase: 3, result: 'Lost' }, { pirate: 'Birch', phase: 3, result: 'Lost' });
     const rates = baronRates([run]);
     const aster = rates.find(rate => rate.pirate === 'Aster')!;
-    expect(aster.phases[2]).toEqual({ bouts: 2, wins: 1, rate: 0.5 });
+    expect(aster.phases[2]).toEqual({ bouts: 2, wins: 1, streak: 0, rate: 0.5 });
     expect(baronRateValue(aster, 'phase3')).toBe(0.5);
     expect(baronRateValue(aster, 'phase1')).toBeNull();
     expect(sortBaronRates(rates, 'phase3', true).map(rate => rate.pirate)).toEqual(['Aster', 'Birch', 'Cedar']);
     expect(sortBaronRates(rates, 'phase3', false).map(rate => rate.pirate)).toEqual(['Birch', 'Aster', 'Cedar']);
+  });
+});
+
+
+describe('wins since last loss', () => {
+  const run = (day: number, phase: number, result: 'Won' | 'Survived' | 'Lost' | null, pirate = 'Aster') => ({
+    ...voyage(), startedAt: Date.UTC(2026, 11, day), baronBouts: [{ pirate, phase, result }],
+  });
+  const history = [run(1, 1, 'Won'), run(2, 2, 'Lost'), run(3, 1, 'Survived'), run(4, 2, 'Won'), run(5, 1, 'Won'), run(6, 2, null)];
+
+  it('tracks chronological overall wins and independent phase streaks across input order and name casing', () => {
+    const [rate] = baronRates([...history].reverse().map((voyage, i) => ({ ...voyage, baronBouts: voyage.baronBouts.map(bout => ({ ...bout, pirate: i % 2 ? 'aster' : 'Aster' })) })));
+    expect(rate.streak).toBe(3);
+    expect(rate.phases[0].streak).toBe(3);
+    expect(rate.phases[1].streak).toBe(1);
+    expect(baronRateValue(rate, 'phase1Streak')).toBe(3);
+    expect(baronRateValue(rate, 'phase3Streak')).toBeNull();
+    expect(baronRateValue(rate, 'streak')).toBe(3);
+    expect(baronRates(history, 1)[0].streak).toBe(3);
+    expect(baronRates(history, 2)[0].streak).toBe(1);
+  });
+
+  it('resets overall and only the lost phase, ignoring unresolved bouts', () => {
+    const [rate] = baronRates([...history, run(7, 1, 'Lost'), run(8, 1, null)]);
+    expect(rate.streak).toBe(0);
+    expect(rate.phases[0].streak).toBe(0);
+    expect(rate.phases[1].streak).toBe(1);
+  });
+
+  it('uses only the included date range and sorts streaks with unplayed phases last', () => {
+    const rates = baronRates([...history.filter(voyage => voyage.startedAt >= Date.UTC(2026, 11, 4)), run(9, 1, 'Survived', 'Birch'), run(10, 2, 'Lost', 'Cedar')]);
+    expect(rates.find(rate => rate.pirate === 'Aster')?.streak).toBe(2);
+    expect(sortBaronRates(rates, 'streak', true).map(rate => rate.pirate)).toEqual(['Aster', 'Birch', 'Cedar']);
+    expect(sortBaronRates(rates, 'phase1Streak', false).map(rate => rate.pirate)).toEqual(['Aster', 'Birch', 'Cedar']);
   });
 });
