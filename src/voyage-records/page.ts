@@ -11,6 +11,7 @@ import { recordsSwitch } from './switch';
 import { againstRecords, claimedRecords, exportRecords, recordsMessage, standingFor, type AgainstRecord, type Standing } from './known-records';
 import { ignoredRun, runId, withoutIgnoredRuns, type IgnoredRun } from './run-preferences';
 import { debugExport, DEBUG_LOG_INCLUDES } from './debug-log';
+import { BARON_PHASES, baronRates, sortBaronRates, type BaronRateColumn } from './baron-rates';
 import {
   DEATH_RATE_MIN_CREW,
   DEATH_RATE_VOYAGES,
@@ -112,6 +113,9 @@ const state = {
   voyagePage: 0,
   /** True on the death rates page (#/death-rates), which only covers Woodhallow and Vampire Lairs. */
   deathsView: false,
+  baronView: false,
+  baronPhase: null as number | null,
+  baronSort: { key: 'bouts' as BaronRateColumn, descending: true },
   deathSort: { key: 'frays' as DeathRateColumn, descending: true },
   deathMinimum: 1,
   /** Death rates only count voyages from this log date to this one (YYYY-MM-DD); empty is open. */
@@ -530,7 +534,7 @@ function fileList(): HTMLElement | null {
 }
 
 function voyagePicker(runs: Run[], selected: ExpeditionId): HTMLElement {
-  return el('nav', 'vr-tabs', ...(state.deathsView ? DEATH_RATE_VOYAGES : EXPEDITION_IDS).map((id) => {
+  const tabs = (state.deathsView ? DEATH_RATE_VOYAGES : EXPEDITION_IDS).map((id) => {
     const amount = runs.filter((run) => run.expedition === id).length;
     const tab = button(
       el(
@@ -539,8 +543,9 @@ function voyagePicker(runs: Run[], selected: ExpeditionId): HTMLElement {
         chestIcon(CHEST_ICONS[id][0], ''),
         el('span', 'vr-tab-text', el('strong', '', expeditions[id].name), el('small', '', plural(amount, 'voyage'))),
       ),
-      `vr-tab${id === selected ? ' is-active' : ''}`,
+      `vr-tab${id === selected && !state.baronView ? ' is-active' : ''}`,
       () => {
+        state.baronView = false;
         state.expedition = id;
         state.ocean = null;
         state.openCrew = null;
@@ -549,9 +554,21 @@ function voyagePicker(runs: Run[], selected: ExpeditionId): HTMLElement {
         renderPage();
       },
     );
-    tab.setAttribute('aria-pressed', String(id === selected));
+    tab.setAttribute('aria-pressed', String(id === selected && !state.baronView));
     return tab;
-  }));
+  });
+  if (state.deathsView) {
+    const tab = button('Baron win %', `vr-tab${state.baronView ? ' is-active' : ''}`, () => {
+      state.baronView = true;
+      state.expedition = 'woodhallow';
+      state.ocean = null;
+      state.deathPage = 0;
+      renderPage();
+    });
+    tab.setAttribute('aria-pressed', String(state.baronView));
+    tabs.push(tab);
+  }
+  return el('nav', 'vr-tabs', ...tabs);
 }
 
 function oceanPicker(oceans: string[], selected: string): HTMLElement | null {
@@ -1009,6 +1026,70 @@ function deathRatesSection(allRuns: Run[], id: ExpeditionId): HTMLElement {
   );
 }
 
+function baronRatesSection(allRuns: Run[]): HTMLElement {
+  const runs = allRuns.filter(run => inDateRange(run, state.deathFrom, state.deathTo));
+  const all = baronRates(runs, state.baronPhase);
+  const listed = sortBaronRates(all.filter(rate => rate.bouts >= state.deathMinimum), state.baronSort.key, state.baronSort.descending);
+  const pages = Math.max(1, Math.ceil(listed.length / DEATH_RATES_PER_PAGE));
+  const page = Math.min(state.deathPage, pages - 1);
+  const shown = listed.slice(page * DEATH_RATES_PER_PAGE, (page + 1) * DEATH_RATES_PER_PAGE);
+  const redraw = (change: () => void) => () => { change(); state.deathPage = 0; renderPage(); };
+  const dateInput = (label: string, value: string, set: (day: string) => void) => {
+    const input = el('input', 'vr-date');
+    input.type = 'date';
+    input.value = value;
+    input.addEventListener('change', redraw(() => set(input.value)));
+    return el('label', 'vr-date-field', label, input);
+  };
+  const dates = el('div', 'vr-date-range',
+    dateInput('From', state.deathFrom, day => { state.deathFrom = day; }),
+    dateInput('To', state.deathTo, day => { state.deathTo = day; }),
+    state.deathFrom || state.deathTo ? button('Clear dates', 'vr-pill', redraw(() => { state.deathFrom = ''; state.deathTo = ''; })) : null,
+  );
+  const phases = el('div', 'vr-pills',
+    pill('All phases', state.baronPhase === null, redraw(() => { state.baronPhase = null; })),
+    ...BARON_PHASES.map(phase => pill(`Phase ${phase}`, state.baronPhase === phase, redraw(() => { state.baronPhase = phase; }))),
+  );
+  const minimums = el('div', 'vr-pills', ...DEATH_MINIMUMS.map(minimum => pill(
+    minimum === 1 ? 'Any' : `${minimum}+ bouts`, state.deathMinimum === minimum,
+    redraw(() => { state.deathMinimum = minimum; }),
+  )));
+  const columns: { key: BaronRateColumn; label: string }[] = [
+    { key: 'pirate', label: 'Pirate' }, { key: 'rate', label: 'Win %' }, { key: 'bouts', label: 'Bouts' },
+    { key: 'won', label: 'Defeated Baron' }, { key: 'survived', label: 'Lasted full bout' },
+    { key: 'lost', label: 'Lost' },
+  ];
+  const headers = columns.map(column => {
+    const sorted = state.baronSort.key === column.key;
+    const descending = state.baronSort.descending;
+    const sort = button(`${column.label}${sorted ? descending ? ' ▼' : ' ▲' : ''}`, `vr-sort${sorted ? ' is-active' : ''}`, redraw(() => {
+      state.baronSort = { key: column.key, descending: sorted ? !descending : column.key !== 'pirate' };
+    }));
+    const cell = el('th', column.key === 'pirate' ? '' : 'vr-num', sort);
+    cell.setAttribute('aria-sort', sorted ? descending ? 'descending' : 'ascending' : 'none');
+    return cell;
+  });
+  const turn = (label: string, target: number) => {
+    const node = button(label, 'vr-pill', () => { state.deathPage = target; renderPage(); });
+    node.disabled = target < 0 || target >= pages;
+    return node;
+  };
+  return el('section', 'vr-section vr-baron',
+    el('header', 'vr-section-head', el('h3', '', 'Baron win %'), el('div', 'vr-section-tools', dates, minimums)),
+    phases,
+    shown.length ? el('div', 'vr-table-wrap', el('table', 'vr-table vr-death-table',
+      el('thead', '', el('tr', '', ...headers)),
+      el('tbody', '', ...shown.map(rate => el('tr', '',
+        ...columns.map(column => el('td', column.key === 'pirate' ? 'vr-death-name' : 'vr-num',
+          column.key === 'pirate' ? rate.pirate : column.key === 'rate' ? percentFormat.format(rate.rate) : count.format(rate[column.key]),
+        )),
+      ))),
+    )) : el('p', 'vr-notes', all.length ? 'No pirate has fought that many bouts yet.' : 'No completed Baron bouts with a known phase in these logs for these filters.'),
+    pages > 1 ? el('div', 'vr-pager', turn('Previous', page - 1), el('span', 'vr-page-label', `${page + 1} / ${pages}`), turn('Next', page + 1)) : null,
+    el('p', 'vr-notes', 'Wins include defeating the Baron or lasting the full bout. Unfinished bouts are excluded. Six phases; crews below six start at phase 7 minus crew size.'),
+  );
+}
+
 /** A file of the player's records, with everything needed to add them to the global table. */
 function downloadRecords(exported: ReturnType<typeof exportRecords>): void {
   const link = document.createElement('a');
@@ -1139,7 +1220,7 @@ function resultsSection(): HTMLElement {
       'vr-results',
       notice(),
       el('div', 'vr-pickers', voyagePicker(runs, id), oceanPicker(oceans, ocean)),
-      scoped.length ? deathRatesSection(scoped, id) : empty,
+      scoped.length ? state.baronView ? baronRatesSection(scoped) : deathRatesSection(scoped, id) : empty,
     );
   }
 
@@ -1170,6 +1251,7 @@ function resultsSection(): HTMLElement {
  */
 export function showVoyageRecords(app: HTMLElement, view: 'records' | 'deaths' = 'records'): void {
   state.deathsView = view === 'deaths';
+  if (!state.deathsView) state.baronView = false;
   document.title = state.deathsView ? 'Death rates · Puzzle Practice' : 'My records · Voyage Records · Puzzle Practice';
   setNoIndex(state.deathsView);
   const content = el('main', 'vr');
