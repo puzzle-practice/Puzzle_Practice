@@ -2604,6 +2604,11 @@ a {
 }
 
 /* Death rates (#/death-rates). */
+.vr-deaths .vr-table tbody tr:nth-child(even) > *,
+.vr-baron .vr-table tbody tr:nth-child(even) > * {
+  background: var(--surface-2);
+}
+
 .vr-rate-averages {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
