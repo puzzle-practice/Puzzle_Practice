@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { arrivals, type ChatEvent } from './chat';
-import { BARON_CHALLENGE, baronRates, baronRateValue, parseBaronBouts, sortBaronRates } from './baron-rates';
+import { BARON_CHALLENGE, baronRates, baronPhaseTotals, baronRateValue, parseBaronBouts, sortBaronRates } from './baron-rates';
 import { deathRates } from './death-rates';
 import { parseExpeditionLog } from './records';
 import { debugLog } from './debug-log';
@@ -121,6 +121,7 @@ describe('six full Baron bouts', () => {
 
   it('does not guess an unnamed champion when several crew members remain', () => {
     expect(parseBaronBouts(events(BARON_CHALLENGE, tired, call('Aster'), tired), 7, [...crew, 'Gorse'])).toEqual([
+      { pirate: null, phase: 1, result: 'Survived' },
       { pirate: 'Aster', phase: 2, result: 'Survived' },
     ]);
   });
@@ -174,4 +175,45 @@ describe('wins since last loss', () => {
     expect(sortBaronRates(rates, 'streak', true).map(rate => rate.pirate)).toEqual(['Aster', 'Birch', 'Cedar']);
     expect(sortBaronRates(rates, 'phase1Streak', false).map(rate => rate.pirate)).toEqual(['Aster', 'Birch', 'Cedar']);
   });
+});
+
+
+describe('overall Baron wins by phase', () => {
+  it('pools wins and losses across pirates without averaging their percentages', () => {
+    const run = voyage();
+    run.baronBouts!.push({ pirate: 'Aster', phase: 3, result: 'Lost' }, { pirate: 'Birch', phase: 3, result: 'Lost' });
+    const totals = baronPhaseTotals([run]);
+    expect(totals[2]).toEqual({ phase: 3, bouts: 3, wins: 1, lost: 2, unattributed: 0, rate: 1 / 3 });
+    expect(totals[3]).toEqual({ phase: 4, bouts: 1, wins: 1, lost: 0, unattributed: 0, rate: 1 });
+    expect(totals[4]).toEqual({ phase: 5, bouts: 1, wins: 0, lost: 1, unattributed: 0, rate: 0 });
+    expect(totals[0]).toEqual({ phase: 1, bouts: 0, wins: 0, lost: 0, unattributed: 0, rate: null });
+    expect(totals.reduce((sum, total) => sum + total.bouts, 0)).toBe(5);
+  });
+
+  it('keeps six empty phases and excludes unresolved bouts through the existing rates', () => {
+    expect(baronPhaseTotals([])).toHaveLength(6);
+    expect(baronPhaseTotals([]).every(total => total.rate === null && total.bouts === 0)).toBe(true);
+    const run = voyage();
+    run.baronBouts = [{ pirate: 'Aster', phase: 6, result: null }];
+    expect(baronPhaseTotals([run])).toEqual(baronPhaseTotals([]));
+  });
+});
+
+
+it('counts unnamed first-bout wins in overall totals without assigning them to a pirate', () => {
+  const run = voyage();
+  run.crewSize = 7;
+  run.baronBouts = parseBaronBouts(events(BARON_CHALLENGE, tired, call('Aster'), 'The Grizzled Baron has beaten Aster!'), 7, ['Aster', 'Birch', 'Cedar', 'Dahlia', 'Elm', 'Fern', 'Gorse']);
+  expect(run.baronBouts[0]).toEqual({ pirate: null, phase: 1, result: 'Survived' });
+  expect(baronPhaseTotals([run])[0]).toEqual({ phase: 1, bouts: 1, wins: 1, lost: 0, unattributed: 1, rate: 1 });
+  expect(baronRates([run])).toHaveLength(1);
+  expect(baronRates([run])[0]).toMatchObject({ pirate: 'Aster', bouts: 1, lost: 1, rate: 0 });
+});
+
+it('counts unnamed losses and honors smaller crews without inventing a phase-one bout', () => {
+  const run = voyage();
+  run.baronBouts = parseBaronBouts(events(BARON_CHALLENGE, 'Game over. Winner: Grizzled Baron.'), 4);
+  expect(baronPhaseTotals([run])[0].bouts).toBe(0);
+  expect(baronPhaseTotals([run])[2]).toEqual({ phase: 3, bouts: 1, wins: 0, lost: 1, unattributed: 1, rate: 0 });
+  expect(baronRates([run])).toEqual([]);
 });

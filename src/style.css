@@ -2604,12 +2604,47 @@ a {
 }
 
 /* Death rates (#/death-rates). */
-.vr-baron .vr-section-head {
+.vr-rate-averages {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.vr-rate-averages > .vr-tile {
+  grid-column: auto;
+}
+
+.vr-baron-overall tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.vr-baron caption {
+  padding: 14px 0 8px;
+  text-align: left;
+  font-weight: 600;
+}
+
+.vr-baron-overall {
+  margin-bottom: 12px;
+}
+
+.vr-baron .vr-section-head,
+.vr-deaths .vr-section-head {
   flex-wrap: wrap;
 }
 
-.vr-baron .vr-section-head h3 {
+.vr-baron .vr-section-head h3,
+.vr-deaths .vr-section-head h3 {
   white-space: nowrap;
+}
+
+.vr-baron .vr-phase-start {
+  border-left: 2px solid var(--border-strong);
+}
+
+.vr-baron th[scope="colgroup"] {
+  text-align: center;
 }
 
 .vr-death-table td.vr-death-name {
@@ -3196,4 +3231,10 @@ a {
 
 .dp-values td {
   color: var(--text);
+}
+
+@media (max-width: 760px) {
+  .vr-pickers .vr-death-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

@@ -29,7 +29,7 @@ export interface Fray {
    * one minute in Vampire Lairs. Only death rates read it.
    */
   earlyDeaths?: string[];
-  /** Vampire Lairs: who fought this fray, when it differs from the voyage's crew. */
+  /** Cursed Isles and Vampire Lairs: who fought this fray, when it differs from the voyage's crew. */
   crew?: string[];
 }
 

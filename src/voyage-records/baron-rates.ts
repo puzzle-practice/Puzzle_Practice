@@ -3,7 +3,8 @@ import type { Run } from './records';
 
 export const BARON_PHASES = [1, 2, 3, 4, 5, 6] as const;
 export interface BaronBout {
-  pirate: string;
+  /** Null when the log records a bout without identifying its champion. */
+  pirate: string | null;
   phase: number | null;
   result: 'Won' | 'Survived' | 'Lost' | null;
 }
@@ -22,10 +23,9 @@ export const BARON_END = new Set([
 
 /** Keep a slot for an unnamed champion so subsequent calls retain their real phases. */
 export function parseBaronBouts(events: Iterable<ChatEvent>, crewSize: number | null, crew: readonly string[] = []): BaronBout[] {
-  type ObservedBout = Omit<BaronBout, 'pirate'> & { pirate: string | null };
-  const bouts: ObservedBout[] = [];
+  const bouts: BaronBout[] = [];
   let active = false;
-  let current: ObservedBout | undefined;
+  let current: BaronBout | undefined;
   const firstPhase = crewSize === null ? null : Math.max(1, 7 - crewSize);
   const start = (pirate: string | null) => {
     const phase = firstPhase === null ? null : firstPhase + bouts.length;
@@ -68,7 +68,7 @@ export function parseBaronBouts(events: Iterable<ChatEvent>, crewSize: number | 
   const named = new Set(bouts.flatMap(bout => bout.pirate ? [bout.pirate.toLowerCase()] : []));
   const remaining = [...new Map(crew.map(name => [name.toLowerCase(), name])).values()].filter(name => !named.has(name.toLowerCase()));
   if (crewSize === crew.length && unnamed.length === 1 && remaining.length === 1) unnamed[0].pirate = remaining[0];
-  return bouts.flatMap(bout => bout.pirate === null ? [] : [{ ...bout, pirate: bout.pirate }]);
+  return bouts;
 }
 
 export interface BaronPhaseRate {
@@ -89,9 +89,10 @@ export interface BaronRate {
   rate: number;
   phases: BaronPhaseRate[];
 }
-export type BaronRateColumn = Exclude<keyof BaronRate, 'phases'> | `phase${1 | 2 | 3 | 4 | 5 | 6}` | `phase${1 | 2 | 3 | 4 | 5 | 6}Streak`;
+export type BaronRateColumn = Exclude<keyof BaronRate, 'phases'> | 'wins' | `phase${1 | 2 | 3 | 4 | 5 | 6}` | `phase${1 | 2 | 3 | 4 | 5 | 6}Streak`;
 
 export function baronRateValue(rate: BaronRate, key: BaronRateColumn): string | number | null {
+  if (key === 'wins') return rate.won + rate.survived;
   const phaseKey = /^phase([1-6])(Streak)?$/.exec(key);
   if (phaseKey) {
     const phase = rate.phases[Number(phaseKey[1]) - 1];
@@ -107,7 +108,7 @@ export function baronRates(runs: Iterable<Run>, phase: number | null = null): Ba
   for (const run of chronological) {
     if (run.expedition !== 'woodhallow') continue;
     for (const bout of run.baronBouts ?? []) {
-      if (bout.result === null || bout.phase === null || (phase !== null && bout.phase !== phase)) continue;
+      if (bout.pirate === null || bout.result === null || bout.phase === null || (phase !== null && bout.phase !== phase)) continue;
       const key = bout.pirate.toLowerCase();
       const rate = rates.get(key) ?? { pirate: bout.pirate, bouts: 0, won: 0, survived: 0, lost: 0, streak: 0, rate: 0, phases: BARON_PHASES.map(() => ({ bouts: 0, wins: 0, streak: 0, rate: 0 })) };
       const phaseRate = rate.phases[bout.phase - 1];
@@ -127,6 +128,33 @@ export function baronRates(runs: Iterable<Run>, phase: number | null = null): Ba
     }
   }
   return sortBaronRates([...rates.values()], 'bouts', true);
+}
+
+export interface BaronPhaseTotal {
+  phase: number;
+  unattributed: number;
+  bouts: number;
+  wins: number;
+  lost: number;
+  rate: number | null;
+}
+
+/** Overall totals include known outcomes even when the champion was not named. */
+export function baronPhaseTotals(runs: Iterable<Run>): BaronPhaseTotal[] {
+  const totals: BaronPhaseTotal[] = BARON_PHASES.map(phase => ({ phase, bouts: 0, wins: 0, lost: 0, unattributed: 0, rate: null }));
+  for (const run of runs) {
+    if (run.expedition !== 'woodhallow') continue;
+    for (const bout of run.baronBouts ?? []) {
+      if (bout.result === null || bout.phase === null) continue;
+      const total = totals[bout.phase - 1];
+      if (!total) continue;
+      total.bouts++;
+      if (bout.result === 'Lost') total.lost++;
+      else total.wins++;
+      if (bout.pirate === null) total.unattributed++;
+    }
+  }
+  return totals.map(total => ({ ...total, rate: total.bouts ? total.wins / total.bouts : null }));
 }
 
 export function sortBaronRates(rates: readonly BaronRate[], key: BaronRateColumn, descending: boolean): BaronRate[] {

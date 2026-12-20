@@ -118,7 +118,7 @@ export function parseIslesOrLair(events: Iterable<ChatEvent>, expedition: Expedi
       const deaths = alphabetize(present.filter(name => fray.deaths.includes(name)));
       const survivors = fray.result === "Won" ? (present.length ? present.length - deaths.length : null) : 0;
       const early = fellEarly?.filter(name => present.includes(name)) ?? [];
-      const crew = isLair && participants && alphabetize(participants).join() !== players.join() ? { crew: alphabetize(participants) } : {};
+      const crew = participants && alphabetize(participants).join() !== players.join() ? { crew: alphabetize(participants) } : {};
       return { ...fray, survivors, deaths, ...(early.length ? { earlyDeaths: early } : {}), ...crew };
     }),
   };

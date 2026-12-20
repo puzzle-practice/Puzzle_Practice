@@ -11,11 +11,15 @@ import { recordsSwitch } from './switch';
 import { againstRecords, claimedRecords, exportRecords, recordsMessage, standingFor, type AgainstRecord, type Standing } from './known-records';
 import { ignoredRun, runId, withoutIgnoredRuns, type IgnoredRun } from './run-preferences';
 import { debugExport, DEBUG_LOG_INCLUDES } from './debug-log';
-import { BARON_PHASES, baronRates, baronRateValue, sortBaronRates, type BaronRateColumn } from './baron-rates';
+import { BARON_PHASES, baronRates, baronPhaseTotals, baronRateValue, sortBaronRates, type BaronRateColumn } from './baron-rates';
 import {
-  DEATH_RATE_MIN_CREW,
+  deathRateMinimumCrew,
   DEATH_RATE_VOYAGES,
-  deathRates,
+  pirateDeathRatesByFray,
+  pirateFrayDeathRateValue,
+  sortPirateFrayDeathRates,
+  type PirateFrayDeathRateColumn,
+  deathRateSummary,
   inDateRange,
   sortDeathRates,
   voyageDay,
@@ -100,6 +104,7 @@ const count = new Intl.NumberFormat();
 const shareFormat = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const familiarFormat = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percentFormat = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 0 });
+const averagePercentFormat = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 /** The fewest frays a pirate can need before their death rate is listed. */
 const DEATH_MINIMUMS = [1, 10, 25, 50];
 
@@ -111,12 +116,14 @@ const state = {
   openCrew: null as number | null,
   sort: 'newest' as 'newest' | 'score',
   voyagePage: 0,
-  /** True on the death rates page (#/death-rates), which only covers Woodhallow and Vampire Lairs. */
+  /** True on the death rates page (#/death-rates), which covers Woodhallow, Vampire Lairs and Cursed Isles. */
   deathsView: false,
   baronView: false,
   baronPhase: null as number | null,
   baronSort: { key: 'bouts' as BaronRateColumn, descending: true },
   deathSort: { key: 'frays' as DeathRateColumn, descending: true },
+  deathBreakdown: 'pirate' as 'pirate' | 'fray',
+  deathFraySort: { key: 'frays' as PirateFrayDeathRateColumn, descending: true },
   deathMinimum: 1,
   /** Death rates only count voyages from this log date to this one (YYYY-MM-DD); empty is open. */
   deathFrom: '',
@@ -568,7 +575,7 @@ function voyagePicker(runs: Run[], selected: ExpeditionId): HTMLElement {
     tab.setAttribute('aria-pressed', String(state.baronView));
     tabs.push(tab);
   }
-  return el('nav', 'vr-tabs', ...tabs);
+  return el('nav', state.deathsView ? 'vr-tabs vr-death-tabs' : 'vr-tabs', ...tabs);
 }
 
 function oceanPicker(oceans: string[], selected: string): HTMLElement | null {
@@ -883,7 +890,7 @@ function allVoyages(runs: Run[], bests: Map<Run, NewBest>, records: Map<Run, Aga
 function deathColumns(id: ExpeditionId): { key: DeathRateColumn; label: string; numeric: boolean }[] {
   return [
     { key: 'pirate', label: 'Pirate', numeric: false },
-    { key: 'voyages', label: id === 'woodhallow' ? 'Dens' : 'Lairs', numeric: true },
+    { key: 'voyages', label: id === 'woodhallow' ? 'Dens' : id === 'vampireLairs' ? 'Lairs' : 'Isles', numeric: true },
     { key: 'frays', label: 'Frays', numeric: true },
     { key: 'died', label: 'Died in (frays)', numeric: true },
     { key: 'rate', label: 'Death rate (per fray)', numeric: true },
@@ -903,12 +910,14 @@ function rateBar(rate: DeathRate): HTMLElement {
   return bar;
 }
 
-/** How often each pirate falls per fray, in voyages with a crew of DEATH_RATE_MIN_CREW or more. */
+/** How often each pirate falls per fray, with the crew-size rule for that voyage type. */
 function deathRatesSection(allRuns: Run[], id: ExpeditionId): HTMLElement {
-  const voyage = id === 'woodhallow' ? 'den' : 'lair';
+  const voyage = id === 'woodhallow' ? 'den' : id === 'vampireLairs' ? 'lair' : 'isle';
   const runs = allRuns.filter((run) => inDateRange(run, state.deathFrom, state.deathTo));
-  const all = deathRates(runs, id);
-  const counted = runs.filter((run) => run.crewSize !== null && run.crewSize >= DEATH_RATE_MIN_CREW).length;
+  const all = pirateDeathRatesByFray(runs, id);
+  const minimumCrew = deathRateMinimumCrew(id);
+  const crewRequirement = id === 'cursedIsles' ? '' : ` with ${minimumCrew} or more pirates`;
+  const counted = runs.filter((run) => run.crewSize !== null && run.crewSize >= minimumCrew).length;
   const days = allRuns.map(voyageDay).filter((day): day is string => day !== null).sort();
   const redraw = (change: () => void) => () => {
     change();
@@ -930,6 +939,11 @@ function deathRatesSection(allRuns: Run[], id: ExpeditionId): HTMLElement {
     state.deathSort.key,
     state.deathSort.descending,
   );
+  const averages = deathRateSummary(listed);
+  const overallAverage = tile('Overall death rate', averages.overall === null ? '—' : averagePercentFormat.format(averages.overall));
+  overallAverage.append(el('small', 'vr-tile-note', `${count.format(averages.died)} deaths / ${count.format(averages.frays)} pirate-frays`));
+  const perPirateAverage = tile('Average per pirate', averages.perPirate === null ? '—' : averagePercentFormat.format(averages.perPirate));
+  perPirateAverage.append(el('small', 'vr-tile-note', `${plural(averages.pirates, 'pirate')} · equal weight`));
   const pages = Math.max(1, Math.ceil(listed.length / DEATH_RATES_PER_PAGE));
   const page = Math.min(state.deathPage, pages - 1);
   const first = page * DEATH_RATES_PER_PAGE;
@@ -989,14 +1003,56 @@ function deathRatesSection(allRuns: Run[], id: ExpeditionId): HTMLElement {
     el('td', 'vr-num', count.format(rate.died)),
     el('td', 'vr-num vr-death-rate', el('strong', '', percentFormat.format(rate.rate)), rateBar(rate)),
   ));
+  const views = el('div', 'vr-pills',
+    pill('By pirate', state.deathBreakdown === 'pirate', redraw(() => { state.deathBreakdown = 'pirate'; state.deathPage = 0; })),
+    pill('By fray', state.deathBreakdown === 'fray', redraw(() => { state.deathBreakdown = 'fray'; state.deathPage = 0; })),
+  );
+  const frayNumbers = id === 'woodhallow' ? [2, 3, 4, 5, 6]
+    : [...new Set(all.flatMap(rate => Object.keys(rate.byFray).map(Number)))].sort((a, b) => a - b);
+  const selectedFray = /^fray(\d+)$/.exec(state.deathFraySort.key);
+  const fraySortKey = selectedFray && !frayNumbers.includes(Number(selectedFray[1])) ? 'frays' : state.deathFraySort.key;
+  const byFray = sortPirateFrayDeathRates(
+    all.filter(rate => rate.frays >= state.deathMinimum), fraySortKey, state.deathFraySort.descending,
+  );
+  const frayColumns: { key: PirateFrayDeathRateColumn; label: string; numeric: boolean }[] = [
+    ...deathColumns(id),
+    ...frayNumbers.map(fray => ({ key: `fray${fray}` as PirateFrayDeathRateColumn, label: `Fray ${fray}`, numeric: true })),
+  ];
+  const frayTable = byFray.length ? el('div', 'vr-table-wrap', el('table', 'vr-table vr-death-table vr-personal-fray-table',
+    el('thead', '', el('tr', '', ...frayColumns.map(column => {
+      const sorted = fraySortKey === column.key;
+      const descending = state.deathFraySort.descending;
+      const sort = button(`${column.label}${sorted ? descending ? ' ▼' : ' ▲' : ''}`, `vr-sort${sorted ? ' is-active' : ''}`, redraw(() => {
+        state.deathFraySort = { key: column.key, descending: sorted ? !descending : column.numeric };
+        state.deathPage = 0;
+      }));
+      const cell = el('th', column.numeric ? 'vr-num' : '', sort);
+      cell.scope = 'col';
+      cell.setAttribute('aria-sort', sorted ? descending ? 'descending' : 'ascending' : 'none');
+      return cell;
+    }))),
+    el('tbody', '', ...byFray.slice(first, first + DEATH_RATES_PER_PAGE).map(rate => el('tr', '', ...frayColumns.map(column => {
+      const value = pirateFrayDeathRateValue(rate, column.key);
+      const fray = /^fray(\d+)$/.exec(column.key);
+      const cell = el('td', column.key === 'pirate' ? 'vr-death-name' : 'vr-num',
+        value === null ? '—' : typeof value === 'string' ? value : column.key === 'rate' || fray ? averagePercentFormat.format(value) : count.format(value),
+      );
+      if (fray && value !== null) {
+        const totals = rate.byFray[Number(fray[1])];
+        cell.title = `${totals.died} / ${totals.frays} deaths`;
+      }
+      return cell;
+    })))),
+  )) : el('p', 'vr-notes', 'No pirates have counted frays for these filters.');
   const dayName = (day: string) => dateFormat.format(Date.parse(`${day}T12:00:00Z`));
   const range = state.deathFrom && state.deathTo
     ? ` between ${dayName(state.deathFrom)} and ${dayName(state.deathTo)}`
     : state.deathFrom ? ` from ${dayName(state.deathFrom)} on` : state.deathTo ? ` up to ${dayName(state.deathTo)}` : '';
   const rule = id === 'woodhallow'
     ? 'After the first fray, wins count for everyone. A loss counts as one fray and one death for each pirate eliminated within two minutes of its start.'
-    : 'Every fray counts, and wins count for everyone who fought. A loss counts as one fray and one death for each pirate eliminated within one minute of the fray\'s first elimination.';
-  const note = `From ${plural(counted, voyage)}${range} with ${DEATH_RATE_MIN_CREW} or more pirates aboard. ${rule}`;
+    : id === 'vampireLairs' ? 'Every fray counts, and wins count for everyone who fought. A loss counts as one fray and one death for each pirate eliminated within one minute of the fray\'s first elimination.'
+      : 'Only won frays count, for everyone who fought them.';
+  const note = `From ${plural(counted, voyage)}${range}${crewRequirement ? `${crewRequirement} aboard` : ''}. ${rule}`;
   return el(
     'section',
     'vr-section vr-deaths',
@@ -1006,7 +1062,9 @@ function deathRatesSection(allRuns: Run[], id: ExpeditionId): HTMLElement {
       el('h3', '', 'Death rates'),
       el('div', 'vr-section-tools', dateRange, minimumPills, pager),
     ),
-    rows.length
+    views,
+    el('div', 'vr-rate-averages', overallAverage, perPirateAverage),
+    state.deathBreakdown === 'fray' ? frayTable : rows.length
       ? el(
           'div',
           'vr-table-wrap',
@@ -1020,8 +1078,8 @@ function deathRatesSection(allRuns: Run[], id: ExpeditionId): HTMLElement {
       : el('p', 'vr-notes', all.length
         ? 'No pirate has fought that many frays yet.'
         : state.deathFrom || state.deathTo
-          ? `No ${voyage}s with ${DEATH_RATE_MIN_CREW} or more pirates between those dates.`
-          : `No ${voyage}s with ${DEATH_RATE_MIN_CREW} or more pirates and known names in these logs.`),
+          ? `No ${voyage}s${crewRequirement} between those dates.`
+          : id === 'cursedIsles' ? 'No isles with known pirate names in these logs.' : `No ${voyage}s${crewRequirement} and known names in these logs.`),
     el('p', 'vr-notes', note),
   );
 }
@@ -1029,7 +1087,31 @@ function deathRatesSection(allRuns: Run[], id: ExpeditionId): HTMLElement {
 function baronRatesSection(allRuns: Run[]): HTMLElement {
   const runs = allRuns.filter(run => inDateRange(run, state.deathFrom, state.deathTo));
   const all = baronRates(runs, state.baronPhase);
-  const listed = sortBaronRates(all.filter(rate => rate.bouts >= state.deathMinimum), state.baronSort.key, state.baronSort.descending);
+  const phaseTotals = baronPhaseTotals(runs).filter(total => state.baronPhase === null || total.phase === state.baronPhase);
+  const bouts = phaseTotals.reduce((sum, total) => sum + total.bouts, 0);
+  const wins = phaseTotals.reduce((sum, total) => sum + total.wins, 0);
+  const unattributed = phaseTotals.reduce((sum, total) => sum + total.unattributed, 0);
+  const overallRows = state.baronPhase === null
+    ? [{ phase: null, bouts, wins, lost: bouts - wins, unattributed, rate: bouts ? wins / bouts : null }, ...phaseTotals]
+    : phaseTotals;
+  const overallTable = el('table', 'vr-table vr-baron-overall',
+    el('caption', '', 'Overall by phase'),
+    el('thead', '', el('tr', '', ...['Phase', 'Bouts', 'W', 'L', 'W%'].map((label, index) => {
+      const cell = el('th', index ? 'vr-num' : '', label);
+      cell.scope = 'col';
+      return cell;
+    }))),
+    el('tbody', '', ...overallRows.map(total => {
+      const name = el('th', '', total.phase === null ? 'All phases' : `Phase ${total.phase}`);
+      name.scope = 'row';
+      return el('tr', '', name,
+        el('td', 'vr-num', count.format(total.bouts)), el('td', 'vr-num', count.format(total.wins)),
+        el('td', 'vr-num', count.format(total.lost)), el('td', 'vr-num', total.rate === null ? '—' : averagePercentFormat.format(total.rate)),
+      );
+    })),
+  );
+  const sortKey = !state.debug && state.baronSort.key === 'won' ? 'wins' : state.baronSort.key;
+  const listed = sortBaronRates(all.filter(rate => rate.bouts >= state.deathMinimum), sortKey, state.baronSort.descending);
   const pages = Math.max(1, Math.ceil(listed.length / DEATH_RATES_PER_PAGE));
   const page = Math.min(state.deathPage, pages - 1);
   const shown = listed.slice(page * DEATH_RATES_PER_PAGE, (page + 1) * DEATH_RATES_PER_PAGE);
@@ -1054,37 +1136,38 @@ function baronRatesSection(allRuns: Run[]): HTMLElement {
     minimum === 1 ? 'Any' : `${minimum}+ bouts`, state.deathMinimum === minimum,
     redraw(() => { state.deathMinimum = minimum; }),
   )));
-  type Column = { key: BaronRateColumn; label: string; percentage?: boolean; phase?: number };
+  type Column = { key: BaronRateColumn; label: string; title?: string; percentage?: boolean; phase?: number };
   const overallColumns: Column[] = [
-    { key: 'pirate', label: 'Pirate' }, { key: 'rate', label: 'Win %', percentage: true }, { key: 'bouts', label: 'Bouts' },
-    { key: 'won', label: 'Defeated Baron' }, { key: 'survived', label: 'Lasted full bout' },
-    { key: 'lost', label: 'Lost' }, { key: 'streak', label: 'Wins since last loss' },
+    { key: 'pirate', label: 'Pirate' }, { key: 'rate', label: 'W%', title: 'Win percentage', percentage: true }, { key: 'bouts', label: 'Bouts' },
+    ...(state.debug ? [{ key: 'won' as const, label: 'Defeated Baron' }] : []), { key: 'wins', label: 'W', title: 'Wins' },
+    { key: 'lost', label: 'L', title: 'Losses' }, { key: 'streak', label: 'Streak', title: 'Wins since last loss' },
   ];
-  const visiblePhases = BARON_PHASES.filter(phase => state.baronPhase === null || state.baronPhase === phase);
+  const visiblePhases = state.baronPhase === null ? BARON_PHASES : [];
   const phaseColumns: Column[] = visiblePhases.flatMap(phase => [
-    { key: `phase${phase}` as BaronRateColumn, label: 'Win %', percentage: true, phase },
-    { key: `phase${phase}Streak` as BaronRateColumn, label: 'Wins since last loss', phase },
+    { key: `phase${phase}` as BaronRateColumn, label: 'W%', title: 'Win percentage', percentage: true, phase },
+    { key: `phase${phase}Streak` as BaronRateColumn, label: 'Streak', title: 'Wins since last loss', phase },
   ]);
   const columns = [...overallColumns, ...phaseColumns];
   const header = (column: Column) => {
-    const sorted = state.baronSort.key === column.key;
+    const sorted = sortKey === column.key;
     const descending = state.baronSort.descending;
     const sort = button(`${column.label}${sorted ? descending ? ' ▼' : ' ▲' : ''}`, `vr-sort${sorted ? ' is-active' : ''}`, redraw(() => {
       state.baronSort = { key: column.key, descending: sorted ? !descending : column.key !== 'pirate' };
     }));
+    sort.title = column.title ?? column.label;
     if (column.phase) sort.setAttribute('aria-label', `Phase ${column.phase} ${column.label}${sorted ? descending ? ' ▼' : ' ▲' : ''}`);
-    const cell = el('th', column.key === 'pirate' ? '' : 'vr-num', sort);
+    const cell = el('th', column.key === 'pirate' ? '' : `vr-num${column.phase && column.percentage ? ' vr-phase-start' : ''}`, sort);
     cell.scope = 'col';
     cell.setAttribute('aria-sort', sorted ? descending ? 'descending' : 'ascending' : 'none');
     return cell;
   };
   const overallHeaders = overallColumns.map(column => {
     const cell = header(column);
-    cell.rowSpan = 2;
+    cell.rowSpan = phaseColumns.length ? 2 : 1;
     return cell;
   });
   const phaseHeaders = visiblePhases.map(phase => {
-    const cell = el('th', 'vr-num', `Phase ${phase}`);
+    const cell = el('th', 'vr-num vr-phase-start', `Phase ${phase}`);
     cell.colSpan = 2;
     cell.scope = 'colgroup';
     return cell;
@@ -1097,12 +1180,15 @@ function baronRatesSection(allRuns: Run[]): HTMLElement {
   return el('section', 'vr-section vr-baron',
     el('header', 'vr-section-head', el('h3', '', 'Baron win %'), el('div', 'vr-section-tools', dates, minimums)),
     phases,
-    shown.length ? el('div', 'vr-table-wrap', el('table', 'vr-table vr-death-table',
-      el('thead', '', el('tr', '', ...overallHeaders, ...phaseHeaders), el('tr', '', ...phaseColumns.map(header))),
+    el('div', 'vr-table-wrap', overallTable),
+    unattributed ? el('p', 'vr-notes', `${plural(unattributed, 'bout')} without a named pirate included in overall totals.`) : null,
+    shown.length ? el('div', 'vr-table-wrap', el('table', 'vr-table vr-death-table vr-baron-pirates',
+      el('caption', '', 'By pirate'),
+      el('thead', '', el('tr', '', ...overallHeaders, ...phaseHeaders), phaseColumns.length ? el('tr', '', ...phaseColumns.map(header)) : null),
       el('tbody', '', ...shown.map(rate => el('tr', '',
         ...columns.map(column => {
           const value = baronRateValue(rate, column.key);
-          const cell = el('td', column.key === 'pirate' ? 'vr-death-name' : 'vr-num',
+          const cell = el('td', column.key === 'pirate' ? 'vr-death-name' : `vr-num${column.phase && column.percentage ? ' vr-phase-start' : ''}`,
             value === null ? '—' : typeof value === 'string' ? value : column.percentage ? percentFormat.format(value) : count.format(value),
           );
           if (column.phase) {
