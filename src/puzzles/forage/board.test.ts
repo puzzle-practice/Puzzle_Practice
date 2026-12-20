@@ -34,7 +34,7 @@ describe('parity with reference fixtures', () => {
   for (const game of parity as { seed: string; difficulty: number; start: number[]; moves: ParityMove[] }[]) {
     it(`seed ${game.seed}, difficulty ${game.difficulty}`, () => {
       let bonus = 0;
-      const forage = new Forage(BigInt(game.seed), { beforeMove: (g) => bonus && (g.board.bonusMode = bonus) }, game.difficulty);
+      const forage = new Forage(BigInt(game.seed), { beforeMove: (g) => bonus && (g.board.bonusMode = bonus) }, game.difficulty, false, false, false, 1, false, false);
       expect(forage.cells).toEqual(game.start);
       game.moves.forEach((move, i) => {
         bonus = move.bonus;

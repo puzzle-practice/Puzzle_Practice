@@ -189,6 +189,8 @@ export class Forage {
     /** Practice limit; older replays pass their original limit. */
     maxMoons = 1,
     legacyMoonSpawning = false,
+    /** Ice scores each collection stage smallest first; older recordings use board order. */
+    private readonly sortedCrateScoring = true,
   ) {
     this.board = paintedMoons ? new WerewolfForageBoard(seed, difficulty, false)
       : moonsEnabled ? new WerewolfForageBoard(seed, difficulty, true, maxMoons, legacyMoonSpawning) : new ForageBoard(seed, difficulty);
@@ -477,7 +479,9 @@ export class Forage {
     let stepPoints = 0;
     const step = this.begin();
     const heard = new Map<number, Set<number>>();
-    for (let x = 0; x < WIDTH; x++) {
+    const columns = Array.from({ length: WIDTH }, (_, x) => x).filter(x => isCrateAnchor(b.getPiece(x, HEIGHT - 1)));
+    if (this.sortedCrateScoring) columns.sort((a, c) => crateSize(b.getPiece(a, HEIGHT - 1)) - crateSize(b.getPiece(c, HEIGHT - 1)));
+    for (const x of columns) {
       const p = b.getPiece(x, HEIGHT - 1);
       if (!isCrateAnchor(p)) continue;
       any = true;

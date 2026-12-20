@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import fixtures from './parity.json';
-import { copyGrid, difficultyInfo, emptyGrid, WeaveBoard } from './logic';
+import sparkleFixtures from './sparkle-parity.json';
+import { copyGrid, difficultyInfo, emptyGrid, sparklesOf, WeaveBoard } from './logic';
 import { CLEAR_MS, CLOSE_MS, mousePosition, RETURN_MS, ROW_MS } from './timing';
+import { stateText } from '../../core/replay';
 
 const normalizedGroups = (groups: Array<{ colour: number; cells: number[][] }>) => groups.map(group => ({
   colour: group.colour, cells: group.cells.map(cell => JSON.stringify(cell)).sort(),
@@ -9,7 +11,7 @@ const normalizedGroups = (groups: Array<{ colour: number; cells: number[][] }>) 
 
 describe('Weaving reference games', () => {
   for (const game of fixtures) it(`matches difficulty ${game.difficulty}, seed ${game.seed}`, () => {
-    const board = new WeaveBoard(game.difficulty, BigInt(game.seed));
+    const board = new WeaveBoard(game.difficulty, BigInt(game.seed), false);
     expect(board.pieces).toEqual(game.start);
     for (const step of game.steps) {
       expect(board.isBattenable(step.offset)).toBe(true);
@@ -25,6 +27,40 @@ describe('Weaving reference games', () => {
 });
 
 describe('Weaving rules and controls', () => {
+  it('retains the original serialized board shape used by older replay checks', () => {
+    const board = new WeaveBoard(5, 42, false);
+    expect(stateText(board)).toBe(stateText({ difficulty: board.difficulty, rng: board.rng,
+      pieces: board.pieces, groupsCleared: board.groupsCleared, goal: board.goal }));
+  });
+  for (const game of sparkleFixtures) it(`matches test-client sparkle data at level ${game.difficulty}, fade ${game.sparklesFade}`, () => {
+    const board = new WeaveBoard(game.difficulty, BigInt(game.seed), game.sparklesFade);
+    expect(board.pieces).toEqual(game.start);
+    for (const step of game.steps) {
+      const result = board.batten(step.offset);
+      expect(board.pieces).toEqual(step.board);
+      expect([result.complete, result.booched]).toEqual([step.complete, step.booched]);
+      const normalize = (groups: Array<{ colour: number; cells: number[][]; sparkles: number[] }>) => groups.map(group => ({
+        colour: group.colour, cells: group.cells.map(cell => JSON.stringify(cell)).sort(), sparkles: [...group.sparkles].sort(),
+      })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+      expect(result.stages.map(stage => ({ reed: stage.reed, groups: normalize(stage.groups) })))
+        .toEqual(step.stages.map(stage => ({ reed: stage.reed, groups: normalize(stage.groups) })));
+    }
+  });
+
+  it('decays surviving sparkles once per batten, after clears and before the new shuttle', () => {
+    const board = new WeaveBoard(5, 1);
+    board.pieces = emptyGrid();
+    board.pieces[0][0] = 0;
+    board.pieces[10][0] = 1 | (4 << 4);
+    board.batten(0);
+    expect(sparklesOf(board.pieces[10][0])).toBe(3);
+    for (let n = 0; n < 4; n++) {
+      board.pieces[0].fill(-1);
+      board.pieces[0][1] = n % 3;
+      board.batten(0);
+    }
+    expect(board.pieces[10][0]).toBe(1);
+  });
   it('keeps all nine difficulty choices and their exact bolt targets', () => {
     expect(Array.from({ length: 9 }, (_, n) => difficultyInfo(n).target)).toEqual([5,10,15,15,25,25,25,25,25]);
     expect(Array.from({ length: 9 }, (_, n) => difficultyInfo(n).colours)).toEqual([2,2,3,3,3,4,4,4,4]);

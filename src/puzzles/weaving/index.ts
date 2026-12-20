@@ -46,6 +46,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   let savedDifficulty: number | null = null;
   let mode: Mode = store.get<Mode>('mode', 'normal') === 'create' ? 'create' : 'normal';
   let savedMode: Mode | null = null;
+  let rules = 2;
   /** Freeplay mode: the palette colour a left click paints (-1 clears, null for none), whether paint sparkles,
    * the key held, the loom before the last batten, and pasted-text errors. Palette choices are recorded. */
   let paletteColour: number | null = null, sparkly = false;
@@ -83,7 +84,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
   function start(seed = seedMode.next()): void { seedMode.remember(seed);
     pause.resume();
-    board = new WeaveBoard(difficulty, seed);
+    board = new WeaveBoard(difficulty, seed, rules >= 2);
     if (mode === 'create') board.goal = Infinity;
     paletteColour = null; sparkly = false; paintWith = null; painting = false; setup = null; pasteNote = '';
     points = 0; moves = 0; groups = 0; threads = 0; longestChain = 0; largestGroup = 0;
@@ -130,7 +131,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       const read = readBoardCode(command.slice(5));
       if (read) { loadBoard(board, read); difficulty = read.difficulty; if (!replays.isPlaying) store.set('difficulty', difficulty); }
     } else if (command === 'generate') {
-      const fresh = new WeaveBoard(board.difficulty, board.rng.next(31));
+      const fresh = new WeaveBoard(board.difficulty, board.rng.next(31), rules >= 2);
       board.pieces = fresh.pieces;
     } else if (command === 'setup') {
       if (setup) board.pieces = copyGrid(setup);
@@ -301,7 +302,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   }, false);
 
   const codec: ReplaySettingsCodec = {
-    currentVersion: 1, simulatorVersion: 1,
+    currentVersion: 1, simulatorVersion: 2,
     migrate(version, value) {
       if (version !== 1 || !value || typeof value !== 'object') return null;
       // Replays saved before Freeplay mode existed are Normal.
@@ -313,9 +314,11 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     savedDifficulty ??= difficulty;
     savedMode ??= mode;
     ({ difficulty, mode } = tape.settings as { difficulty: number; mode: Mode });
+    rules = tape.simulatorVersion ?? 1;
     start(tape.seed as number);
   }, () => {
     running = false; view = null; board = null; finished = false; pressed = false;
+    rules = 2;
     if (savedDifficulty !== null) { difficulty = savedDifficulty; savedDifficulty = null; }
     if (savedMode !== null) { mode = savedMode; savedMode = null; }
   }, seed => typeof seed === 'number' && Number.isSafeInteger(seed) && seed >= 0 && seed <= 0xffffffff,
