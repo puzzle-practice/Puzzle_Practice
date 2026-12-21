@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS, NavigationGame, boardSeed, readSettings, settingsKey 
 import { boardCode, boardIssues, load, readBoardCode } from './create';
 import { rateDenNavigation } from '../../core/duty/den-ratings';
 
-const settings = { ...DEFAULT_SETTINGS, mode: 'ww-test' as const };
+const settings = { ...DEFAULT_SETTINGS, mode: 'ww-test' as const, timerMs: 120000 };
 const targets = (rows: (number | boolean)[][]): Target[] => rows.map(r => ({ octant: r[0] as number, ring: r[1] as number, colour: r[2] as number, wild: r[3] as boolean }));
 const runs = (rows: number[][]): Run[] => rows.map(r => ({ direction: r[0] as 0 | 1, octant: r[1], ring: r[2], length: r[3] }));
 const counts = (ts: Target[], rings: number) => [rings - 1, rings - 2, rings - 3].map(r => ts.filter(t => t.ring === r).length);
@@ -120,7 +120,7 @@ describe('Dennav', () => {
     expect(readSettings(settings)).toEqual(settings);
     expect(readSettings({ ...settings, mode: 'test' })).toBeNull();
     expect(settingsKey(settings)).toBe('ww-test:4:4:1:120000');
-    expect(settingsKey(DEFAULT_SETTINGS)).toBe('ww-test:4:4:1:120000');
+    expect(settingsKey(DEFAULT_SETTINGS)).toBe('ww-test:4:4:1:300000');
     expect(settingsKey({ ...settings, mode: 'ww' })).toBe('ww:4:4:1:120000');
     expect(settingsKey({ ...settings, extraRing: false, wildTargets: false })).toBe('ww-test:4:3:0:120000');
   });

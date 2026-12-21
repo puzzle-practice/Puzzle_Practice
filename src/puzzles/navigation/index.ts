@@ -52,7 +52,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const storedSettings = readSettings(store.get('settings', DEFAULT_SETTINGS)) ?? { ...DEFAULT_SETTINGS };
   let settings = playableSettings(storedSettings);
   if (settings !== storedSettings) store.set('settings', settings);
-  // WW now defaults to the 2-minute timer; move saved WW settings with no timer over once.
+  // Move saved WW settings with no timer to the default timer once.
   if (!store.get('wwTimerDefault', false)) {
     if (isWerewolf(settings.mode) && settings.timerMs === 0) { settings.timerMs = DEFAULT_SETTINGS.timerMs; store.set('settings', settings); }
     store.set('wwTimerDefault', true);
