@@ -22,15 +22,15 @@ export function statsChart(title: string, values: (number | null)[], format: (v:
     if (v === null) { connected = false; return ''; }
     const point = `${connected ? 'L' : 'M'}${x(i)},${y(v)}`; connected = true; return point;
   }).join(' '));
-  line.setAttribute('fill', 'none'); line.setAttribute('stroke', 'currentColor');
-  line.setAttribute('stroke-opacity', '0.5'); line.setAttribute('stroke-width', '1.5');
+  line.setAttribute('fill', 'none'); line.setAttribute('stroke', 'var(--muted)');
+  line.setAttribute('stroke-width', '1.5');
   svg.append(line);
   values.forEach((v, i) => {
     if (v === null) return;
     const dot = document.createElementNS(svg.namespaceURI, 'circle');
     dot.setAttribute('cx', String(x(i))); dot.setAttribute('cy', String(y(v)));
     dot.setAttribute('r', currentLast && i === values.length - 1 ? '4' : '2.5');
-    dot.setAttribute('fill', currentLast && i === values.length - 1 ? '#4ad8ff' : 'currentColor');
+    dot.setAttribute('fill', currentLast && i === values.length - 1 ? 'var(--accent)' : 'currentColor');
     const label = document.createElementNS(svg.namespaceURI, 'title');
     label.textContent = `${unit} ${i + 1}: ${format(v)}`; dot.append(label); svg.append(dot);
   });
