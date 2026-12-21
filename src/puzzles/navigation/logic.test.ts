@@ -157,7 +157,7 @@ describe('navigation sessions', () => {
   });
   it('rejects invalid replay and stored settings', () => {
     expect(readSettings(DEFAULT_SETTINGS)).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS).toMatchObject({ mode: 'ww-test', timerMs: 120000 });
+    expect(DEFAULT_SETTINGS).toMatchObject({ mode: 'ww-test', timerMs: 300000 });
     expect(readSettings({ ...DEFAULT_SETTINGS,difficulty:10 })).toBeNull();
     expect(readSettings({ ...DEFAULT_SETTINGS,extraRing:'yes' })).toBeNull();
     expect(readSettings({ ...DEFAULT_SETTINGS,timerMs:Infinity })).toBeNull();

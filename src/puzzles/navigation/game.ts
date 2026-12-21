@@ -15,7 +15,7 @@ export interface NavigationSettings { mode: 'normal' | 'ww' | 'ww-test'; difficu
   boochEnds?: boolean;
   /** Replays saved while a Dennav booch dealt a board opening on 1/2/1 again: it still does. */
   boochOpens?: boolean }
-export const DEFAULT_SETTINGS: NavigationSettings = { mode: 'ww-test', difficulty: 4, extraRing: true, wildTargets: true, timerMs: 120000, clears: false, dismissDelayMs: 1000, slowDrop: false, create: false };
+export const DEFAULT_SETTINGS: NavigationSettings = { mode: 'ww-test', difficulty: 4, extraRing: true, wildTargets: true, timerMs: 300000, clears: false, dismissDelayMs: 1000, slowDrop: false, create: false };
 /** How long Dismiss holds play before the next board is dealt. */
 export const DISMISS_DELAYS = [0, 500, 1000, 1500, 2000, 3000];
 export function readSettings(value: unknown): NavigationSettings | null {

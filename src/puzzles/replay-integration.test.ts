@@ -2880,7 +2880,7 @@ describe('Navigation sessions and replay', () => {
 
   it.each([false, true])('keeps a game taken over from a replay out of the history, and its replay only if the player plays on (input: %s)', async (playsOn) => {
     const { DEFAULT_SETTINGS, settingsKey } = await import('./navigation/game');
-    const settings = { ...DEFAULT_SETTINGS };
+    const settings = { ...DEFAULT_SETTINGS, timerMs: 120000 };
     const key = settingsKey(settings);
     const store = new Store('navigation');
     store.set('settings', settings);

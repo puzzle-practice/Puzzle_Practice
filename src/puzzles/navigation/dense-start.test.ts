@@ -36,7 +36,7 @@ describe('Dennav dense opening setting', () => {
 
   it('keeps dense-start scores separate while preserving existing history keys', () => {
     const key = settingsKey(DEFAULT_SETTINGS);
-    expect(key).toBe('ww-test:4:4:1:120000');
+    expect(key).toBe('ww-test:4:4:1:300000');
     expect(settingsKey({ ...DEFAULT_SETTINGS, startDense: true })).toBe(key + ':321');
     expect(settingsKey({ ...DEFAULT_SETTINGS, startDense: false })).toBe(key);
   });

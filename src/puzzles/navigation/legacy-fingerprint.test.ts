@@ -15,7 +15,7 @@ it.each([
   ['ww', true, false, 1307563427, 519487721],
   ['ww', true, true, 940347113, 455033445],
 ] as const)('preserves public %s replay fingerprints, extraRing=%s wildTargets=%s', (mode, extraRing, wildTargets, initial, final) => {
-  const game = new NavigationGame({ ...DEFAULT_SETTINGS, mode, extraRing, wildTargets }, 42, undefined, true, true);
+  const game = new NavigationGame({ ...DEFAULT_SETTINGS, mode, extraRing, wildTargets, timerMs: 120000 }, 42, undefined, true, true);
   expect(stateHash(stateText(game))).toBe(initial);
   for (let i = 0; i < 24; i++) {
     if (i % 3 === 0) game.rotate(game.board.rings - 1, true);
