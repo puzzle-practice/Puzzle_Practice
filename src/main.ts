@@ -23,14 +23,25 @@ import {
 } from './core/data-backups';
 import { confirmSavedDataDeletion } from './core/data-clear-dialog';
 import type { SavedDataCategory } from './core/storage';
+import { getThemePreference, initializeTheme, setThemePreference, subscribeTheme, type ThemePreference } from './core/theme';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
+initializeTheme();
+const themeSelect: HTMLSelectElement = el('select', { id: 'site-theme', className: 'panel-select' },
+  el('option', { value: 'system' }, 'System default'),
+  el('option', { value: 'light' }, 'Light'),
+  el('option', { value: 'dark' }, 'Dark'),
+);
+const themeControl = el('label', { className: 'site-theme', htmlFor: 'site-theme' }, 'Theme', themeSelect);
+themeSelect.value = getThemePreference();
+themeSelect.addEventListener('change', () => setThemePreference(themeSelect.value as ThemePreference));
+subscribeTheme(() => { themeSelect.value = getThemePreference(); });
 let running: RunningPuzzle | null = null;
 let loading: AbortController | null = null;
 let navigation = 0;
 let unsubscribeBackupStatus = () => {};
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]) {
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
@@ -252,6 +263,7 @@ function route(): void {
   else if (id === 'dnav-planner') showDnavPlanner(app);
   else if (id) void showPuzzle(id);
   else showLanding();
+  app.querySelector('header')?.append(themeControl);
 }
 
 let dataReady = false;
