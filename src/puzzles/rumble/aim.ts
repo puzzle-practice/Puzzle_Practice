@@ -5,14 +5,17 @@
 import { Random } from '../../core/random';
 import { type Board, DIR_PREC, H, STEP_X, VIEW_H, VIEW_W, W, type Point, type Shot } from './board';
 import { FLIGHT_SPEED, type Fighter } from './fighter';
-import { ball, dark, EMPTY, isBall } from './pieces';
+import { ball, BLOCKED, dark, EMPTY, isBall } from './pieces';
+import { AimStats } from './aim-stats';
 
 export const AIM_MS = 120_000;
 export const AIM_LIVES = 3;
+/** Low leaves eight safe rows, four more than the maximum-damage board. */
+export const LOW_DAMAGE_LEVEL = 72;
 /** Keep the landed ball and both targets visible before dealing the next shot. */
 export const AIM_LANDING_MS = 250;
 export const AIM_BOARD_SHOTS = 3;
-export const AIM_REPLAY_VERSION = 6;
+export const AIM_REPLAY_VERSION = 7;
 export const AIM_HISTORY = 'rumble:aim-trainer:v1';
 
 export const DIFFICULTIES = ['Easy', 'Medium', 'Hard', 'Very hard'] as const;
@@ -144,8 +147,38 @@ export function mouseArea(b: Board, target: Pick<Candidate, 'fist' | 'angles'>):
 /** Fills each column down to its profile height with bruises, dropping anything left hanging. */
 export function scaffold(b: Board, profile: number[]): void {
   b.cells.fill(EMPTY);
-  for (let y = 0; y < H; y++) for (let x = 0; x < b.width(y); x++) {
+  for (let y = 0; y < b.damage; y++) for (let x = 0; x < W; x++) b.cells[key({ x, y })] = BLOCKED;
+  for (let y = b.damage; y < H; y++) for (let x = 0; x < b.width(y); x++) {
     if (y < profile[x]) b.set({ x, y }, dark(ball(0)));
+  }
+  for (const p of b.grapesAfter(new Map())) b.set(p, EMPTY);
+}
+
+/** Vary lower-board shelves, columns, caves and open lanes. */
+export function randomLowBoard(b: Board, rng: Random, legacy = false): void {
+  if (!legacy) {
+    const depth = H - 1 - b.damage;
+    const family = rng.integer(0, 3);
+    const height = rng.integer(1, depth), wall = rng.integer(2, 5), left = rng.random() < .5;
+    const profile = Array.from({ length: W }, (_, x) => {
+      if (family === 0) return b.damage + rng.integer(0, depth);
+      if (family === 1) return b.damage + Math.max(0, Math.min(depth, height + rng.integer(-1, 1)));
+      if (family === 2) return b.damage + ((left ? x : W - 1 - x) < wall ? depth : rng.integer(0, 2));
+      return b.damage + (x % 3 === rng.integer(0, 2) ? rng.integer(0, 1) : rng.integer(2, depth));
+    });
+    scaffold(b, profile);
+    for (let y = b.damage + 1; y < H - 1; y++) for (let x = 0; x < b.width(y); x++) {
+      if (rng.random() < .24) b.set({ x, y }, EMPTY);
+    }
+    for (const p of b.grapesAfter(new Map())) b.set(p, EMPTY);
+    return;
+  }
+  scaffold(b, Array.from({ length: W }, () => rng.integer(b.damage + 1, H - 1)));
+  for (let i = 0, count = rng.integer(0, 3); i < count; i++) {
+    const row = rng.integer(b.damage + 1, H - 3), left = rng.random() < .5;
+    for (let dx = 0, length = rng.integer(2, 8); dx < length; dx++) {
+      b.set({ x: left ? dx : b.width(row) - 1 - dx, y: row }, EMPTY);
+    }
   }
   for (const p of b.grapesAfter(new Map())) b.set(p, EMPTY);
 }
@@ -273,10 +306,11 @@ function corridor(b: Board, target: Candidate): Set<number> {
 }
 
 export class AimTrainer {
+  readonly stats = new AimStats();
   readonly rng: Random;
   readonly candidates: Candidate[] = [];
-  current: AimTarget;
-  next: AimTarget;
+  current!: AimTarget;
+  next!: AimTarget;
   lives = AIM_LIVES;
   score = 0;
   shots = 0;
@@ -288,6 +322,7 @@ export class AimTrainer {
   feedback = 'Connect the ball to target 1.';
   feedbackAt: number;
   landing: { piece: number; cell: Point; hit: boolean; at: number; until: number } | null = null;
+  shotMouse: Point | null = null;
   private bounceIndex = 0;
   private flightHit = false;
   private pendingLayout: Layout | null = null;
@@ -297,10 +332,13 @@ export class AimTrainer {
   private boardShots = 0;
 
   constructor(readonly fighter: Fighter, seed: number, readonly startedAt: number, private readonly sound: (name: string) => void = () => {},
-    readonly difficulty: AimDifficulty = 'Mixed') {
+    readonly difficulty: AimDifficulty = 'Mixed', readonly low = false, readonly legacy = false, public replayMisses = false) {
     this.rng = new Random(seed ^ 0x41696d);
     this.feedbackAt = startedAt;
+    if (!legacy) this.feedback = '';
+    this.stats.ready(startedAt);
     Object.assign(fighter.sandbox, { endless: true, drops: false, shotTimer: false });
+    if (low && !legacy) { this.dealLow(); return; }
     let first: Layout | null = null;
     for (let round = 0; !first; round++) {
       if (round === 20) throw new Error(`Aim trainer found no ${difficulty} board`);
@@ -314,25 +352,44 @@ export class AimTrainer {
 
   /** Replay fingerprints skip the planned board's targets: they follow from its cells. */
   toJSON(): object {
-    const { pendingLayout, ...state } = this;
-    return { ...state, pendingLayout: pendingLayout?.cells ?? null };
+    const { pendingLayout, low, legacy, stats, replayMisses, shotMouse, ...state } = this;
+    return { ...state, ...(!legacy ? { stats } : {}), ...(low ? { low } : {}),
+      ...(!legacy && replayMisses ? { replayMisses, shotMouse } : {}), pendingLayout: pendingLayout?.cells ?? null };
   }
 
   remaining(now: number): number {
-    return Math.max(0, AIM_MS - ((this.endedAt ?? now) - this.startedAt));
+    return this.legacy ? Math.max(0, AIM_MS - ((this.endedAt ?? now) - this.startedAt)) : Infinity;
+  }
+
+  get preview(): AimTarget | null { return this.low && !this.legacy ? null : this.next; }
+
+  get retrying(): boolean { return !this.legacy && this.replayMisses && this.landing?.hit === false && !this.result; }
+
+  retry(now: number): boolean {
+    if (!this.retrying) return false;
+    this.landing = null;
+    this.fighter.phase = 'control';
+    this.fighter.controlAt = now;
+    this.feedback = '';
+    this.shotMouse = null;
+    this.showTargets();
+    this.stats.ready(now);
+    return true;
   }
 
   canFire(fist: number): boolean {
     return !this.result && this.fighter.canFire && fist === this.current.fist;
   }
 
-  fire(fist: number, now: number): boolean {
+  fire(fist: number, now: number, mouse: Point | null = null): boolean {
     this.update(now);
     if (!this.canFire(fist)) return false;
     const f = this.fighter;
     const b = f.board;
     const shot = b.shoot(b.path(fist, f.dir[fist]));
     if (!shot) return false;
+    this.shotMouse = mouse ? { ...mouse } : null;
+    this.stats.fire(now);
     this.flightHit = this.connects(shot, this.current);
     let at = now;
     const times = shot.flight.slice(1).map((p, i) => {
@@ -353,7 +410,7 @@ export class AimTrainer {
 
   update(now: number): void {
     if (this.result) { this.flyOn(now); return; }
-    const deadline = this.startedAt + AIM_MS;
+    const deadline = this.legacy ? this.startedAt + AIM_MS : Infinity;
     const f = this.fighter;
     const flight = f.flight;
     if (flight) {
@@ -363,20 +420,29 @@ export class AimTrainer {
       }
       if (flight.end <= Math.min(now, deadline)) {
         if (this.flightHit) this.score++;
-        else this.lives--;
-        this.feedback = this.flightHit ? 'Hit! +1' : 'Miss! −1 life';
+        else if (this.legacy) this.lives--;
+        this.stats.land(this.flightHit);
+        this.feedback = this.legacy ? this.flightHit ? 'Hit! +1' : 'Miss! −1 life' : this.flightHit ? 'Hit' : 'Miss';
         this.feedbackAt = flight.end;
         this.sound(this.flightHit ? 'ball_explode' : 'ball_land');
         this.landing = { piece: flight.piece, cell: flight.rest, hit: this.flightHit, at: flight.end, until: flight.end + AIM_LANDING_MS };
         f.flight = null;
         f.phase = 'clear';
-        if (this.lives === 0) { this.finish('Out of lives', flight.end); return; }
+        if (this.legacy && this.lives === 0) { this.finish('Out of lives', flight.end); return; }
       }
     }
-    if (this.landing && now >= this.landing.until && this.landing.until < deadline) {
+    if (this.landing && !this.retrying && now >= this.landing.until && this.landing.until < deadline) {
       f.controlAt = this.landing.until;
       this.landing = null;
+      this.shotMouse = null;
       f.phase = 'control';
+      if (this.low && !this.legacy) {
+        this.dealLow(this.current);
+        this.boardShots = 0;
+        this.boardNumber++;
+        this.stats.ready(now);
+        return;
+      }
       // Keep the original target visible during the landing pause, then promote the preview.
       const previous = this.current;
       this.current = this.next;
@@ -388,11 +454,12 @@ export class AimTrainer {
         if (kept) this.current = { ...kept, colour: this.current.colour };
         this.boardShots = 0;
         this.boardNumber++;
-        this.feedback = 'New board!';
+        this.feedback = this.legacy ? 'New board!' : '';
         this.feedbackAt = f.controlAt;
       }
       this.next = this.queueNext(previous);
       this.showTargets();
+      this.stats.ready(now);
     }
     if (now >= deadline) { this.finish('Time up', deadline, true); this.flyOn(now); }
   }
@@ -401,7 +468,8 @@ export class AimTrainer {
   finish(result: AimResult, now: number, flyOn = false): void {
     if (this.result) return;
     this.result = result;
-    this.endedAt = Math.min(now, this.startedAt + AIM_MS);
+    this.endedAt = this.legacy ? Math.min(now, this.startedAt + AIM_MS) : now;
+    this.stats.suspend();
     if (!flyOn) this.fighter.flight = null;
     this.settledAt = this.fighter.flight?.end ?? this.endedAt;
     this.fighter.halted = true;
@@ -428,10 +496,43 @@ export class AimTrainer {
     return this.difficulty === 'Mixed' ? this.rng.choice([...DIFFICULTIES]) : this.difficulty;
   }
 
+  /** Fresh Low layouts can change fully between shots, without a preview locking their cells. */
+  private dealLow(previous?: AimTarget): void {
+    const board = this.fighter.board, want = this.want();
+    const variety = (target: Candidate) => {
+      if (!previous) return 0;
+      return (target.fist !== previous.fist ? 12 : 0)
+        + (target.routes[0].bounces !== previous.routes[0].bounces ? 4 : 0)
+        + (target.cells[0].y !== previous.cells[0].y ? 3 : 0)
+        + ((target.cells[0].x < W / 2) !== (previous.cells[0].x < W / 2) ? 2 : 0)
+        - this.recent.reduce((sum, recent) => sum + (overlaps(target, recent) ? 3 : 0), 0);
+    };
+    let best: Layout | null = null, bestScore = -Infinity;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      randomLowBoard(board, this.rng);
+      const candidates = gradeTargets(board).filter(target => target.difficulty === want);
+      const score = Math.max(...candidates.map(variety));
+      if (candidates.length && (!best || score > bestScore)) {
+        best = { cells: board.cells.slice(), candidates: candidates.filter(target => variety(target) === score) };
+        bestScore = score;
+      }
+      if (attempt >= 11 && best && (!previous || best.candidates[0].fist !== previous.fist)) break;
+    }
+    if (!best) throw new Error(`Aim trainer found no Low ${want} shot`);
+    this.applyLayout(best);
+    this.current = this.pick(undefined, previous, this.candidates, want);
+    this.next = this.current;
+    this.showTargets();
+  }
+
   private pick(avoid?: AimTarget, previous?: AimTarget, candidates = this.candidates, want = this.want()): AimTarget {
     // The wanted grade, or the nearest one this board has, away from target 1. Among those, prefer
     // targets clear of the last few dealt, then a different hand, bounce count or wall from the last.
-    const pool = candidates.filter(c => !avoid || !overlaps(c, avoid));
+    let pool = candidates.filter(c => !avoid || !overlaps(c, avoid));
+    if (this.low && this.difficulty !== 'Mixed') {
+      pool = pool.filter(c => c.difficulty === want);
+      if (!avoid && this.legacy) pool = pool.filter(c => pool.some(other => !overlaps(c, other)));
+    }
     const off = (c: Candidate) => Math.abs(rank(c.difficulty) - rank(want));
     const nearest = Math.min(...pool.map(off));
     let choices = pool.filter(c => off(c) === nearest);
@@ -467,13 +568,18 @@ export class AimTrainer {
     const lock = keep ? corridor(b, keep) : null;
     let found: Layout | null = null;
     for (let i = 0; i < TRIES && !found; i++) {
-      randomBoard(b, this.rng);
+      if (this.low) randomLowBoard(b, this.rng, this.legacy);
+      else randomBoard(b, this.rng);
       if (lock) {
         for (const k of lock) b.cells[k] = isBall(saved[k]) ? dark(ball(0)) : EMPTY;
         for (const p of b.grapesAfter(new Map())) b.set(p, EMPTY);
       }
       const layout = { cells: b.cells.slice(), candidates: gradeTargets(b) };
-      if (enough(layout, this.difficulty, keep) && (!keep || carries(keep, layout))) found = layout;
+      const pool = layout.candidates.filter(c => this.difficulty === 'Mixed' || c.difficulty === this.difficulty);
+      const usable = this.low
+        ? keep ? pool.some(c => !overlaps(c, keep)) : pool.some(c => pool.some(other => !overlaps(c, other)))
+        : enough(layout, this.difficulty, keep);
+      if (usable && (!keep || carries(keep, layout))) found = layout;
     }
     b.cells.splice(0, b.cells.length, ...saved);
     return found;
@@ -494,7 +600,7 @@ export class AimTrainer {
   private showTargets(): void {
     const f = this.fighter;
     for (let i = 0; i < f.board.cells.length; i++) if (isBall(f.board.cells[i])) f.board.cells[i] = dark(ball(0));
-    for (const target of [this.current, this.next]) for (const p of target.cells) f.board.set(p, ball(target.colour));
+    for (const target of this.preview ? [this.current, this.preview] : [this.current]) for (const p of target.cells) f.board.set(p, ball(target.colour));
     f.hand.fill(dark(ball(0)));
     f.hand[this.current.fist] = ball(this.current.colour);
   }

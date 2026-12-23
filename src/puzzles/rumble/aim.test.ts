@@ -6,12 +6,12 @@ import { Fighter } from './fighter';
 import { Glove } from './gloves';
 import { colourOf, isDark } from './pieces';
 
-function trainer(seed = 1, startedAt = 0, difficulty: AimDifficulty = 'Mixed') {
+function trainer(seed = 1, startedAt = 0, difficulty: AimDifficulty = 'Mixed', legacy = false) {
   const fighter = new Fighter(0, {
     board: new Random(seed), alt: new Random(seed + 1), wobble: new Random(seed + 2),
     fists: [new Random(seed + 3), new Random(seed + 4)],
   }, { gloveOf: () => new Glove(0) }, { startRows: 0 }, startedAt);
-  return new AimTrainer(fighter, seed, startedAt, undefined, difficulty);
+  return new AimTrainer(fighter, seed, startedAt, undefined, difficulty, false, legacy);
 }
 
 /** An aim that lands somewhere other than next to the target. */
@@ -56,7 +56,7 @@ describe('Rumble aim trainer', () => {
     t.update(end);
     expect(t.landing).toMatchObject({ cell: rest, piece, hit, until: end + AIM_LANDING_MS });
     expect(t.score).toBe(hit ? 1 : 0);
-    expect(t.lives).toBe(hit ? 3 : 2);
+    expect(t.stats.accuracy).toBe(hit ? 100 : 0);
     t.update(end + AIM_LANDING_MS - 1);
     expect(t.current).toBe(current);
     expect(t.next).toBe(next);
@@ -67,7 +67,7 @@ describe('Rumble aim trainer', () => {
     expect(t.current).toBe(next);
     expect(f.canFire).toBe(true);
     expect(t.score).toBe(hit ? 1 : 0);
-    expect(t.lives).toBe(hit ? 3 : 2);
+    expect(t.stats.completed).toBe(1);
   });
   it('grades a route by its bounces, window and how far the last bounce is from the target', () => {
     const route = (bounces: number, width: number, distance: number) => routeDifficulty({ bounces, lo: 100, hi: 99 + width, distance });
@@ -217,8 +217,8 @@ describe('Rumble aim trainer', () => {
     expect(b.shots).toBe(0);
   });
 
-  it('ignores the disabled hand and inputs during flight; three misses end the run', () => {
-    const t = trainer();
+  it('preserves old replay rules: ignores the disabled hand and three misses end the run', () => {
+    const t = trainer(1, 0, 'Mixed', true);
     expect(t.fire(1 - t.current.fist, 0)).toBe(false);
     expect(t.shots).toBe(0);
     let now = 0;
@@ -253,8 +253,8 @@ describe('Rumble aim trainer', () => {
     }
   });
 
-  it('ends at exactly two minutes, credits only flights that landed before the deadline', () => {
-    const t = trainer(1, 2000);
+  it('preserves old replay deadlines, crediting only flights that landed before two minutes', () => {
+    const t = trainer(1, 2000, 'Mixed', true);
     shoot(t, true, 2000);
     t.fighter.aim(t.current.fist, t.current.angles[0]);
     expect(t.fire(t.current.fist, 2000 + AIM_MS - 1)).toBe(true);
@@ -271,12 +271,89 @@ describe('Rumble aim trainer', () => {
     expect(t.remaining(1e9)).toBe(0);
     expect(t.fighter.flight).toBeNull();
 
-    const delayed = trainer();
+    const delayed = trainer(1, 0, 'Mixed', true);
     delayed.fighter.aim(delayed.current.fist, delayed.current.angles[0]);
     delayed.fire(delayed.current.fist, 0);
     delayed.update(AIM_MS + 5000);
     expect(delayed.score).toBe(1);
     expect(delayed.result).toBe('Time up');
+  });
+
+  it('keeps new practice running beyond two minutes and after repeated misses', () => {
+    const t = trainer();
+    let now = AIM_MS + 1000;
+    t.update(now);
+    expect(t.result).toBeNull();
+    for (let i = 0; i < 6; i++) now = shoot(t, false, now + 800);
+    expect(t.result).toBeNull();
+    expect(t.stats.completed).toBe(6);
+    expect(t.stats.accuracy).toBe(0);
+    expect(t.canFire(t.current.fist)).toBe(true);
+  });
+
+  it('averages target-ready to firing time, excluding flights and landing pauses', () => {
+    const t = trainer(1, 100), f = t.fighter;
+    expect(t.fire(1 - t.current.fist, 200)).toBe(false);
+    f.aim(t.current.fist, t.current.angles[0]);
+    t.fire(t.current.fist, 900);
+    expect(t.stats.averageMs).toBe(800);
+    expect(t.stats.accuracy).toBeNull();
+    const ready = f.flight!.end + AIM_LANDING_MS;
+    t.update(ready);
+    const fist = t.current.fist, [lo, hi] = f.board.ranges[fist];
+    const miss = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).find(dir => misses(f.board, fist, dir, t.current.cells))!;
+    f.aim(fist, miss); t.fire(fist, ready + 1200); t.update(f.flight!.end);
+    expect(t.stats.averageMs).toBe(1000);
+    expect(t.stats.accuracy).toBe(50);
+    expect(t.stats.hits).toBe(1);
+    expect(t.stats.completed).toBe(2);
+    expect(t.stats.shots).toBe(2);
+  });
+
+  it.each([false, true])('holds an optional missed-shot replay on the same board and target (Low: %s)', low => {
+    const f = new Fighter(0, {
+      board: new Random(1), alt: new Random(2), wobble: new Random(3), fists: [new Random(4), new Random(5)],
+    }, { gloveOf: () => new Glove(0) }, { startRows: 0, damageLevel: low ? 72 : 0 }, 0);
+    const t = new AimTrainer(f, 1, 0, undefined, 'Mixed', low, false, true);
+    const current = t.current, next = t.next, cells = [...f.board.cells];
+    const fist = current.fist, [lo, hi] = f.board.ranges[fist];
+    f.aim(fist, Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).find(dir => misses(f.board, fist, dir, current.cells))!);
+    const mouse = { x: 240, y: 100 };
+    expect(t.fire(fist, 800, mouse)).toBe(true);
+    mouse.x = 50;
+    t.update(f.flight!.end + 10_000);
+    expect(t.retrying).toBe(true);
+    expect(t.shotMouse).toEqual({ x: 240, y: 100 });
+    expect(t.current).toBe(current);
+    expect(t.next).toBe(next);
+    expect(f.board.cells).toEqual(cells);
+    expect(t.stats.completed).toBe(1);
+    t.update(30_000);
+    expect(t.stats.completed).toBe(1);
+    expect(t.canFire(fist)).toBe(false);
+    expect(t.retry(30_000)).toBe(true);
+    expect(t.canFire(fist)).toBe(true);
+    expect(t.current).toBe(current);
+    expect(t.next).toBe(next);
+    expect(f.board.cells).toEqual(cells);
+    expect(t.shotMouse).toBeNull();
+    f.aim(fist, current.angles[0]); t.fire(fist, 31_200); t.update(f.flight!.end);
+    expect(t.stats.accuracy).toBe(50);
+    expect(t.stats.averageMs).toBe(1000);
+    expect(t.retrying).toBe(false);
+    t.update(t.landing!.until);
+    expect(t.current).not.toBe(current);
+  });
+
+  it('advances a held miss when replay is switched off', () => {
+    const t = trainer(); t.replayMisses = true;
+    const next = t.next, f = t.fighter, fist = t.current.fist, [lo, hi] = f.board.ranges[fist];
+    f.aim(fist, Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).find(dir => misses(f.board, fist, dir, t.current.cells))!);
+    t.fire(fist, 100); t.update(f.flight!.end + 1000);
+    expect(t.retrying).toBe(true);
+    t.replayMisses = false; t.update(30_000);
+    expect(t.current).toBe(next);
+    expect(t.canFire(next.fist)).toBe(true);
   });
 
   it('repeats a seed and leaves the final score unchanged when stopped', () => {

@@ -59,6 +59,8 @@ export interface MatchSettings {
 export interface MatchEvents {
   sound?(name: SoundName | 'game_start' | 'game_over' | 'self_knocked_out' | 'opponent_knocked_out' | 'teammate_knocked_out', fighter: number, at: number): void;
   message?(text: string, fighter: number): void;
+  /** A mode can supply its own outgoing attacks while the fighter still plays a real board. */
+  allowSend?(fighter: number): boolean;
 }
 
 /** Barbarians play at three quarters of their skill (the game's barbarian skill factor). */
@@ -100,7 +102,8 @@ export class Match {
   private readonly ids: number[] = [];
   private readonly knockedOut = new Set<number>();
 
-  constructor(readonly settings: MatchSettings, readonly seed: number, readonly startedAt: number, private readonly events: MatchEvents = {}) {
+  constructor(readonly settings: MatchSettings, readonly seed: number, readonly startedAt: number, private readonly events: MatchEvents = {},
+    optionsFor?: (index: number) => Partial<FighterOptions>) {
     this.picks = new Random(seed ^ 0x1b873593);
     this.sides = new Random(seed ^ 0x3c6ef372);
     this.bruiseRng = new Random(seed ^ 0x6a09e667);
@@ -146,7 +149,7 @@ export class Match {
         sent: (sent, at) => this.send(i, sent, at),
         minutes: (at) => this.minutes(at),
         gloveOf: (from) => this.gloves[from] ?? new Glove(FISTS_TYPE),
-      }, options, startedAt);
+      }, { ...options, ...optionsFor?.(i) }, startedAt);
       this.fighters.push(fighter);
       this.brains.push(npc ? new NpcBrain(fighter, this.skills[i], settings.ai, new Random(base ^ 0x7f4a7c15), () => this.attackers(i).length) : null);
     }
@@ -234,6 +237,7 @@ export class Match {
   /** What a clear does once it leaves the board, approximated. */
   private send(from: number, sent: Sent, at: number): void {
     if (this.result) return;
+    if (this.events.allowSend?.(from) === false) return;
     const rules = this.settings.rules;
     const sender = this.fighters[from];
     let { height, count } = sent;
