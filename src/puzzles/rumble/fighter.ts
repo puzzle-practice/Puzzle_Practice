@@ -117,6 +117,8 @@ export class Fighter {
   /** Set when the fight is over: what's moving finishes, but no more shots. */
   halted = false;
   controlAt: number;
+  /** A mode-specific shot limit; ordinary fights retain the five-second timer. */
+  shotLimitMs?: number;
   /** Each fist's aim, in half degrees. */
   readonly dir: number[];
   /** The ball each fist holds. */
@@ -204,6 +206,23 @@ export class Fighter {
 
   get canFire(): boolean {
     return this.phase === 'control' && !this.out && !this.halted;
+  }
+
+  get shotLimit(): number {
+    return this.shotLimitMs ?? AUTO_FIRE_MS;
+  }
+
+  get warnAfterMs(): number {
+    return Math.max(0, this.shotLimit - (AUTO_FIRE_MS - WARN_MS));
+  }
+
+  get autoFireFist(): number {
+    return this.charging >= 0 ? this.charging : this.lastFist;
+  }
+
+  /** The warning belongs to the same ball the timer will fire, as in the native client. */
+  timerWarningFist(now: number): number | null {
+    return this.canFire && this.sandbox.shotTimer && now - this.controlAt >= this.warnAfterMs ? this.autoFireFist : null;
   }
 
   /** A fire button pressed: start charging that fist's ball. */
@@ -323,18 +342,18 @@ export class Fighter {
     switch (this.phase) {
       case 'control': {
         if (this.halted) return false;
-        const controlNow = this.sandbox.shotTimer ? Math.min(now, this.controlAt + AUTO_FIRE_MS) : now;
+        const controlNow = this.sandbox.shotTimer ? Math.min(now, this.controlAt + this.shotLimit) : now;
         if (this.charging >= 0 && !this.chargedHand && controlNow - this.chargeStart >= CHARGE_MS && this.board.canCharge(this.hand[this.charging])) {
           this.chargedHand = true;
         }
         if (!this.sandbox.shotTimer) return false;
-        if (!this.warned && now - this.controlAt >= WARN_MS) {
+        if (!this.warned && now - this.controlAt >= this.warnAfterMs) {
           this.warned = true;
         }
-        if (now - this.controlAt >= AUTO_FIRE_MS) {
-          const fist = this.charging >= 0 ? this.charging : this.lastFist;
+        if (now - this.controlAt >= this.shotLimit) {
+          const fist = this.autoFireFist;
           if (this.heldFist >= 0) this.heldFist = -2;
-          this.fire(fist, this.controlAt + AUTO_FIRE_MS);
+          this.fire(fist, this.controlAt + this.shotLimit);
           return this.phase !== 'control';
         }
         return false;

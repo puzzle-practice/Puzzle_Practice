@@ -27,6 +27,29 @@ const attack = (over: Partial<Shaft> = {}): Shaft => ({
 });
 
 describe('Rumble fire timing', () => {
+  it.each([2000, 5000])('warns only the pending auto-fire hand with a %i ms shot limit', limit => {
+    const { f } = setup(); f.sandbox.shotTimer = true; f.shotLimitMs = limit;
+    expect(f.timerWarningFist(limit - 1001)).toBeNull();
+    expect(f.timerWarningFist(limit - 1000)).toBe(0);
+    f.lastFist = 1;
+    expect(f.timerWarningFist(limit - 900)).toBe(1);
+    // Starting to hold the other hand transfers the warning and the pending automatic shot.
+    f.press(0, limit - 800);
+    expect(f.timerWarningFist(limit - 700)).toBe(0);
+    f.update(limit);
+    expect(f.lastFist).toBe(0);
+    expect(f.flight?.start).toBe(limit);
+    expect(f.timerWarningFist(limit)).toBeNull();
+  });
+
+  it('does not warn either hand while the shot timer is off or the fighter is halted', () => {
+    const { f } = setup();
+    expect(f.timerWarningFist(4500)).toBeNull();
+    f.sandbox.shotTimer = true;
+    f.halted = true;
+    expect(f.timerWarningFist(4500)).toBeNull();
+  });
+
   it.each([false, true])('drops edited floating balls after a non-matching shot only under the new Freeplay rule (%s)', enabled => {
     const { f, heard } = setup();
     if (enabled) f.sandbox.dropFloating = true;

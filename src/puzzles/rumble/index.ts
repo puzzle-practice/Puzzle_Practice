@@ -33,7 +33,7 @@ import type { GameRecord } from '../../core/storage';
 import { drawFace, FACE } from '../swordfight/faces';
 import { DEFAULT_STYLE, type NpcStyle } from './npc';
 import { DIR_PREC, H, STEP_Y, VIEW_H, VIEW_W, W, type Point } from './board';
-import { ballInFist, CHARGE_MS, type Fighter, type Shout, PUNCH_STEP_MS, ROTATE_STEP, FINE_STEP, WARN_MS } from './fighter';
+import { ballInFist, CHARGE_MS, type Fighter, type Shout, PUNCH_STEP_MS, ROTATE_STEP, FINE_STEP } from './fighter';
 import { BARON_TYPE, SELECTABLE_BLUDGEONS, colourMapping, FISTS_TYPE, GLOVE_NAMES, HOOK_TYPE } from './gloves';
 import { BARBARIAN_FACTOR, Match, type MatchSettings, type NpcSettings, type FightRules } from './match';
 import {
@@ -46,8 +46,12 @@ import {
   applyBoardCode, boardCode, readBoardCode, generateChargedBoard, punchFromClear,
 } from './create';
 import type { Board } from './board';
-import { AIM_BOARD_SHOTS, AIM_DIFFICULTIES, AIM_HISTORY, AIM_LIVES, AIM_MS, AIM_REPLAY_VERSION, AimTrainer, mouseDirs, type AimDifficulty, type AimTarget } from './aim';
+import { AIM_DIFFICULTIES, AIM_HISTORY, AIM_REPLAY_VERSION, LOW_DAMAGE_LEVEL, AimTrainer, type AimDifficulty, type AimTarget } from './aim';
+import { AimStats, aimStatsRows } from './aim-stats';
+import { drawShotMouse, workingAngleImage } from './working-angles';
 import { END_HOLD_MS } from '../../core/end-hold';
+import { BARON_DEFAULTS, BARON_MS, BARON_PRESETS, BaronSurvival, validBaronSettings, type BaronSettings } from './baron';
+import { createGapPractice } from '../rumble-gap-demo';
 
 const imageUrls = import.meta.glob<string>('./media/*.png', { eager: true, query: '?url', import: 'default' });
 const gloveUrls = import.meta.glob<string>('./media/gloves/*.png', { eager: true, query: '?url', import: 'default' });
@@ -106,7 +110,7 @@ const SOUND_FILES: Record<string, string[]> = {
 };
 
 // The trainer's replay version is separate so Fight replays remain compatible.
-type Settings = MatchSettings & { aimTrainer?: typeof AIM_REPLAY_VERSION; aimDifficulty?: AimDifficulty; freeplay?: CreateSettings };
+type Settings = MatchSettings & { aimTrainer?: 6 | typeof AIM_REPLAY_VERSION; aimDifficulty?: AimDifficulty; aimLow?: boolean; aimReplayMisses?: boolean; freeplay?: CreateSettings; baron?: BaronSettings; baronVersion?: 2 | 3 };
 type Kind = NpcSettings['kind'];
 
 const DEFAULT_RULES: FightRules = {
@@ -160,8 +164,12 @@ function validRules(value: unknown): value is FightRules {
 function validSettings(value: unknown): value is Settings {
   if (!value || typeof value !== 'object') return false;
   const s = value as Record<string, unknown>;
-  return (s.aimTrainer === undefined || s.aimTrainer === AIM_REPLAY_VERSION) &&
+  return (s.aimTrainer === undefined || s.aimTrainer === 6 || s.aimTrainer === AIM_REPLAY_VERSION) &&
+    (s.baron === undefined || validBaronSettings(s.baron)) &&
+    (s.baronVersion === undefined || s.baronVersion === 2 || s.baronVersion === 3) &&
     (s.aimDifficulty === undefined || AIM_DIFFICULTIES.includes(s.aimDifficulty as AimDifficulty)) &&
+    (s.aimLow === undefined || typeof s.aimLow === 'boolean') &&
+    (s.aimReplayMisses === undefined || typeof s.aimReplayMisses === 'boolean') &&
     (s.freeplay === undefined || validCreate(s.freeplay)) && validRoster(s.enemyRoster, MAX_ENEMIES) && validRoster(s.allyRoster, MAX_ALLIES) && validStyle(s.ai) && validRules(s.rules) &&
     typeof s.oneFisted === 'boolean' && typeof s.werewolf === 'boolean' && typeof s.rumless === 'boolean' &&
     int(s.damageLevel, 0, 100) && int(s.startRows, 0, 12) && Array.isArray(s.bludgeon) && s.bludgeon.length === 2 &&
@@ -182,9 +190,10 @@ const KEYS = [
  * Fight is the game; Freeplay, as in Distilling, paints any board and never ends. Freeplay keeps no
  * history, but its replays record each change to the board as it's made. Aim trainer queues precision
  * and bank shots on changing bruise scaffolds, graded Easy to Very hard, with its own scores and replays.
+ * Baron sends timed attacks at a single board for a 90-second survival round.
  */
-type Mode = 'Fight' | 'Create' | 'Aim trainer';
-const MODES: Option<Mode>[] = [{ value: 'Fight', label: 'Fight' }, { value: 'Create', label: 'Freeplay' }, { value: 'Aim trainer', label: 'Aim trainer' }];
+type Mode = 'Fight' | 'Create' | 'Aim trainer' | 'Baron';
+const MODES: Option<Mode>[] = [{ value: 'Fight', label: 'Fight' }, { value: 'Create', label: 'Freeplay' }, { value: 'Baron', label: 'Baron' }, { value: 'Aim trainer', label: 'Aim trainer' }];
 
 interface CreateSettings {
   rows: number;
@@ -279,7 +288,8 @@ const orderedBludgeonOptions = ORDERED_BLUDGEONS.map(value => ({ value, label: g
 
 const upscaledUrls = import.meta.glob<string>('./media/upscaled/*.png', { eager: true, query: '?url', import: 'default' });
 
-export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime }) => {
+export default (async context => {
+  const { screen, input, panel, store, ticks: rawTicks, setReplayTime: rawReplayTime } = context;
   const displayPreferences = new PreferenceStore('rumble');
   const pause = new SessionPause(rawTicks, rawReplayTime);
   const { ticks, setReplayTime } = pause;
@@ -314,10 +324,25 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   const creating = () => !!match && startedMode === 'Create';
   const aiming = () => !!match && startedMode === 'Aim trainer';
   let aim: AimTrainer | null = null;
-  let aimDifficulty = store.get<AimDifficulty>('aimDifficulty', 'Mixed');
-  if (!AIM_DIFFICULTIES.includes(aimDifficulty)) aimDifficulty = 'Mixed';
+  let baron: BaronSurvival | null = null;
+  const savedBaron = store.get<unknown>('baron', BARON_DEFAULTS);
+  const baronSettings = { ...(validBaronSettings(savedBaron) ? savedBaron : BARON_DEFAULTS) };
+  const baronHistory = () => `rumble:baron:v3:${JSON.stringify(baronSettings)}`;
+  const baroning = () => !!match && startedMode === 'Baron';
+  type AimSelection = AimDifficulty | 'Final row' | 'Low';
+  const aimChoices: AimSelection[] = [...AIM_DIFFICULTIES, 'Final row', 'Low'];
+  let aimDifficulty = store.get<AimSelection>('aimDifficulty', 'Mixed');
+  if (!aimChoices.includes(aimDifficulty)) aimDifficulty = 'Mixed';
+  const finalRowSelected = () => mode === 'Aim trainer' && aimDifficulty === 'Final row';
+  let finalRow: Awaited<ReturnType<typeof createGapPractice>> | null = null;
+  let lowDifficulty = store.get<AimDifficulty>('aimLowDifficulty', 'Mixed');
+  if (!AIM_DIFFICULTIES.includes(lowDifficulty)) lowDifficulty = 'Mixed';
+  const shotDifficulty = (): AimDifficulty => aimDifficulty === 'Low' ? lowDifficulty : aimDifficulty === 'Final row' ? 'Mixed' : aimDifficulty;
   /** Each difficulty keeps its own scores. Mixed keeps the trainer's original history. */
-  const aimHistory = () => aimDifficulty === 'Mixed' ? AIM_HISTORY : `${AIM_HISTORY}:${aimDifficulty}`;
+  const aimHistory = () => {
+    const key = AIM_HISTORY;
+    return aimDifficulty === 'Mixed' ? key : aimDifficulty === 'Low' ? `${key}:Low:${lowDifficulty}` : `${key}:${aimDifficulty}`;
+  };
   const create = loadCreateSettings(store.get<unknown>('create', CREATE_DEFAULTS));
   const saveCreate = () => store.set('create', create);
   let match: Match | null = null;
@@ -333,6 +358,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   let aimHints = store.get<boolean>('aimHints', true);
   /** Aim trainer: shades the angles that connect with target 1, as the mouse positions that aim along them. */
   let aimMouseArea = store.get<boolean>('aimMouseArea', false);
+  let aimReplayMisses = store.get<boolean>('aimReplayMisses', false) === true;
   const listOffsets: [number, number] = [0, 0];
   /** Aim keys held, repeating 20 times a second after 300ms. */
   const held = { left: 0, right: 0, leftNext: 0, rightNext: 0, fine: false };
@@ -350,14 +376,16 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
   let simulationVersion = 6;
 
-  function start(seed?: number, as: Mode = mode, announce = true): void {
+  function start(seed?: number, as: Mode = mode, announce = true, baronVersion: 1 | 2 | 3 = 3, legacyAim = false, lowDamage = LOW_DAMAGE_LEVEL): void {
+    if (as === 'Aim trainer' && aimDifficulty === 'Final row') return;
     rumbleAudio.sync(null);
     paintedGloves.clear();
     pause.resume();
     const s = seed ?? seedMode.next(); seedMode.remember(s);
     startedMode = as;
     // Freeplay starts its replay once it knows the board it starts on (startCreate).
-    if (seed === undefined && as !== 'Create') replays.begin({ ...structuredClone(settings), ...(as === 'Aim trainer' ? { aimTrainer: AIM_REPLAY_VERSION, aimDifficulty } : {}) }, { seed: s });
+    // Aim practice statistics and attempts stay in memory for the current session.
+    if (seed === undefined && as !== 'Create' && as !== 'Aim trainer') replays.begin({ ...structuredClone(settings), ...(as === 'Baron' ? { baron: { ...baronSettings }, baronVersion: 3 } : {}) }, { seed: s });
     const now = ticks();
     messages = [];
     listOffsets[0] = listOffsets[1] = 0;
@@ -367,22 +395,24 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     keysDown.clear();
     lastMouse = [-1, -1];
     const fightSettings = as === 'Aim trainer'
-      ? { ...structuredClone(settings), enemyRoster: [], allyRoster: [], startRows: 0, oneFisted: false, werewolf: false, rumless: false, damageLevel: 0 }
+      ? { ...structuredClone(settings), enemyRoster: [], allyRoster: [], startRows: 0, oneFisted: false, werewolf: false, rumless: false, damageLevel: aimDifficulty === 'Low' ? legacyAim ? 100 : lowDamage : 0 }
       : as === 'Create' ? { ...structuredClone(settings), enemyRoster: [], allyRoster: [], startRows: 0 } : structuredClone(settings);
-    match = new Match(fightSettings, s, now, {
-      sound: (name, fighter) => {
+    const matchEvents = {
+      sound: (name: string, fighter: number) => {
         if (fighter !== 0) return;
         play(name);
       },
-      message: (text, fighter) => {
+      message: (text: string, fighter: number) => {
         if (fighter === 0) messages.push({ text, start: ticks(), ms: text.includes('knocked') ? 3000 : text.startsWith('Ye') ? Infinity : MESSAGE_MS });
       },
-    });
+    };
+    baron = as === 'Baron' ? new BaronSurvival(fightSettings, baronSettings, s, now, matchEvents, baronVersion) : null;
+    match = baron?.match ?? new Match(fightSettings, s, now, matchEvents);
     running = true;
     finished = false;
     showResults = false;
     startedAt = now;
-    aim = as === 'Aim trainer' ? new AimTrainer(match.player, s, now, play, aimDifficulty) : null;
+    aim = as === 'Aim trainer' ? new AimTrainer(match.player, s, now, play, shotDifficulty(), aimDifficulty === 'Low', legacyAim, !legacyAim && aimReplayMisses) : null;
     if (as === 'Create') startCreate(s);
     if (announce) play('game_start');
   }
@@ -390,6 +420,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   function outcome(): string {
     if (!match) return '';
     if (aiming()) return aim?.result ?? 'Stopped';
+    if (baroning()) return baron?.result ?? 'Stopped';
     if (!settings.enemyRoster.length) return 'Knocked out';
     if (match.result === 'won') return 'Victory';
     if (match.result === 'lost') return 'Defeat';
@@ -402,16 +433,23 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     if (!match || !running) return;
     rumbleAudio.sync(null);
     const now = ticks();
-    if (aiming() && aim) {
-      aim.finish('Stopped', now);
-      const tape = replays.finish(aim.result!);
-      if (aim.result !== 'Stopped' && !replays.isPlaying) {
-        store.addHistory(aimHistory(), {
-          score: aim.score, result: aim.result!, shots: aim.shots, lives: aim.lives, difficulty: aim.difficulty,
-          ms: Math.round(aim.endedAt! - startedAt),
+    if (baroning() && baron) {
+      baron.finish('Stopped', now);
+      const tape = replays.finish(baron.result!);
+      if (baron.result !== 'Stopped' && !replays.isPlaying && store.scoresEnabled) {
+        store.addHistory(baronHistory(), {
+          score: Math.round(baron.endedAt! - startedAt), result: baron.result!, damage: baron.damage,
+          ms: Math.round(baron.endedAt! - startedAt), shots: match.player.stats.shots,
           ...(tape ? { replayAt: tape.at, replayId: tape.runId ?? '' } : {}),
         });
       }
+      running = false;
+      finished = showResults = true;
+      return;
+    }
+    if (aiming() && aim) {
+      aim.finish('Stopped', now);
+      replays.finish(aim.result!);
       match.endedAt = aim.endedAt!;
       running = false;
       finished = showResults = true;
@@ -988,7 +1026,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     if (!aiming()) f.press(fist, now);
   }
   function release(f: Fighter, fist: number, now: number): void {
-    if (aiming()) aim!.fire(fist, now);
+    const [mx, my] = input.mouse;
+    if (aiming()) aim!.fire(fist, now, onBoard(mx, my) ? { x: mx - BOARD_X, y: my - BOARD_Y } : null);
     else f.release(fist, now);
     if (creating() && f.flight) chargedMessage = '';
   }
@@ -998,6 +1037,12 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const f = match.player;
     for (const event of events) {
       if (scrollList(event) || !running || match.result || createInput(event)) continue;
+      const retryInput = event.type === 'keydown' && (key(event.key, 'fireL') || key(event.key, 'fireR'))
+        || event.type === 'mousedown' && (event.button === 1 || event.button === 3) && onBoard(...event.pos);
+      if (aiming() && aim?.retrying && retryInput) {
+        aim.retry(now); firing.clear(); keysDown.clear();
+        continue;
+      }
       if (event.type === 'keydown') {
         if (key(event.key, 'left')) { f.rotate(held.fine ? FINE_STEP : ROTATE_STEP); held.left = now; held.leftNext = now + 300; }
         else if (key(event.key, 'right')) { f.rotate(-(held.fine ? FINE_STEP : ROTATE_STEP)); held.right = now; held.rightNext = now + 300; }
@@ -1062,7 +1107,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   // ---- Drawing ----
 
   function drawAimTargets(): void {
-    for (const [i, target] of [aim!.current, aim!.next].entries()) {
+    const targets = aim!.preview ? [aim!.current, aim!.preview] : [aim!.current];
+    for (const [i, target] of targets.entries()) {
       ctx.save();
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = i === 0 ? 2 : 1;
@@ -1082,9 +1128,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   function drawAimStatus(now: number): void {
     const t = aim!;
     ctx.save();
-    // Score, lives and time are in the side panel; the board shows only the two targets.
+    // Practice statistics are in the side panel; the board shows the targets.
     ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-    ctx.fillRect(367, 48, 80, 288);
+    ctx.fillRect(367, 48, 80, t.preview ? 288 : 148);
     const label = (text: string, x: number, y: number, px = 13, fill = '#fff') =>
       drawGameText(ctx, text, x, y, { px, family: 'dialog', align: 'center', fill });
     const target = (item: AimTarget, y: number, title: string) => {
@@ -1099,8 +1145,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       label(`${(route.hi - route.lo + 1) / DIR_PREC}° window`, 407, y + 109, 10, '#ccc');
     };
     target(t.current, 60, '1 · NOW');
-    target(t.next, 203, '2 · NEXT');
-    if (now - t.feedbackAt < 1200 && (!t.result || t.landing)) {
+    if (t.preview) target(t.preview, 203, '2 · NEXT');
+    if ((t.retrying || now - t.feedbackAt < 1200) && (!t.result || t.landing)) {
       drawGameText(ctx, t.feedback, BOARD_X + VIEW_W / 2, BOARD_Y + 380, { px: 18, align: 'center' });
     }
     ctx.restore();
@@ -1132,8 +1178,6 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     }
   }
 
-  /** Colours for the working angles' routes: direct, one bounce, and two or more. */
-  const ROUTE_RGB = [[120, 255, 120], [255, 220, 60], [255, 140, 40]];
   let mouseAreaFor: AimTarget | null = null;
   let mouseAreaImage: HTMLCanvasElement | null = null;
 
@@ -1143,32 +1187,9 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
    */
   function drawMouseArea(target: AimTarget, b: Board): void {
     if (mouseAreaFor !== target || !mouseAreaImage) {
-      const dirs = mouseDirs(b, target.fist);
       const route = new Map<number, number>();
       for (const r of target.routes) for (let dir = r.lo; dir <= r.hi; dir++) route.set(dir, Math.min(2, r.bounces));
-      const region = new Int8Array(VIEW_W * VIEW_H).fill(-1);
-      for (let i = 0; i < dirs.length; i++) region[i] = route.get(dirs[i]) ?? -1;
-      const canvas = mouseAreaImage ?? document.createElement('canvas');
-      canvas.width = VIEW_W;
-      canvas.height = VIEW_H;
-      const c = canvas.getContext('2d')!;
-      const image = c.createImageData(VIEW_W, VIEW_H);
-      const at = (x: number, y: number) => x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H ? -2 : region[y * VIEW_W + x];
-      for (let y = 0; y < VIEW_H; y++) for (let x = 0; x < VIEW_W; x++) {
-        const r = region[y * VIEW_W + x];
-        if (r < 0) continue;
-        // The ring: two pixels in from the region's edge; the board's own edge doesn't count.
-        let edge = false;
-        for (let dy = -2; dy <= 2 && !edge; dy++) for (let dx = -2; dx <= 2 && !edge; dx++) {
-          const n = at(x + dx, y + dy);
-          if (n !== r && n !== -2) edge = true;
-        }
-        const [red, green, blue] = ROUTE_RGB[r], o = 4 * (y * VIEW_W + x);
-        image.data[o] = red; image.data[o + 1] = green; image.data[o + 2] = blue;
-        image.data[o + 3] = edge ? 235 : 70;
-      }
-      c.putImageData(image, 0, 0);
-      mouseAreaImage = canvas;
+      mouseAreaImage = workingAngleImage(b, target.fist, route, mouseAreaImage ?? undefined);
       mouseAreaFor = target;
     }
     drawImage(ctx, mouseAreaImage, 0, 0);
@@ -1208,6 +1229,12 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       ctx.restore();
       return;
     }
+    // New rows and punches enter from above the playable board, behind the damage ledge.
+    ctx.save();
+    ctx.beginPath();
+    const top = b.damage > 0 ? b.damage * STEP_Y + 1 : 0;
+    ctx.rect(0, top, VIEW_W, VIEW_H - top);
+    ctx.clip();
     const view = creating() && create.previewOnBoard && settled() ? preview(b) : null;
     const shown = view?.board ?? b;
     for (let y = shown.damage; y < H; y++) {
@@ -1221,7 +1248,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       }
     }
     if (creating()) drawPainting();
-    if (aiming() && aim && aimMouseArea && !aim.result && !aim.landing) drawMouseArea(aim.current, b);
+    if (aiming() && aim && !aim.result && (aim.retrying || aimMouseArea && !aim.landing)) drawMouseArea(aim.current, b);
     if (aiming() && aim) drawAimTargets();
     if (punch) drawPunch(f, now);
     if (sprinkle) {
@@ -1266,6 +1293,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       ctx.stroke();
       ctx.restore();
     }
+    ctx.restore();
+    if (aiming() && aim?.retrying && aim.shotMouse) drawShotMouse(ctx, aim.shotMouse);
     if (f.rumless) drawImage(ctx, img('rumless_icon'), 90, 475);
     drawFists(f, now);
     drawWarnings(f, now);
@@ -1380,29 +1409,32 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         drawBall(f.hand[fist], at.x, at.y, now, 0.5);
       });
     }
-    const late = control && f.sandbox.shotTimer && now - f.controlAt >= WARN_MS;
+    const warningFist = f.timerWarningFist(now);
+    const aimPreview = aiming() ? aim!.preview : null;
     b.origins.forEach((o, fist) => {
       const frame = f.fists === 1 ? 1 : fist;
       // The trainer keeps the fired colour until the next target is promoted. In a fight,
       // an empty fist shows its next ball instead.
       const inactive = aiming() && fist !== aim!.current.fist;
-      const next = aiming() ? (fist === aim!.next.fist ? ball(aim!.next.colour) : dark(ball(0))) : b.peek(fist);
+      const next = aiming() ? (aimPreview && fist === aimPreview.fist ? ball(aimPreview.colour) : dark(ball(0))) : b.peek(fist);
       const name = COLOUR_NAMES[aiming() && !inactive ? aim!.current.colour : colourOf(f.hand[fist] !== EMPTY ? f.hand[fist] : next)];
       let wobble = { x: 0, y: 0 };
       if (f.rumless) wobble = { x: Math.round(Math.sin(now / 300 * Math.PI) * 1.5), y: Math.round(Math.cos(now / 300 * Math.PI) * 1.5) };
       const previewX = o.x + (frame === 0 ? 1 : -1) * BALL - 15;
-      ctx.save();
-      if (aiming() && fist !== aim!.next.fist) ctx.filter = 'grayscale(1) brightness(0.6)';
-      drawBall(next, previewX, aiming() ? VIEW_H - 40 : VIEW_H - 15, now);
-      ctx.restore();
-      if (aiming() && fist === aim!.next.fist) drawGameText(ctx, '2', previewX + 15, VIEW_H - 33, { px: 12, family: 'dialog', bold: true, align: 'center' });
+      if (!aiming() || aimPreview) {
+        ctx.save();
+        if (aiming() && fist !== aimPreview?.fist) ctx.filter = 'grayscale(1) brightness(0.6)';
+        drawBall(next, previewX, aiming() ? VIEW_H - 40 : VIEW_H - 15, now);
+        ctx.restore();
+        if (aiming() && fist === aimPreview?.fist) drawGameText(ctx, '2', previewX + 15, VIEW_H - 33, { px: 12, family: 'dialog', bold: true, align: 'center' });
+      }
       ctx.save();
       if (inactive) ctx.filter = 'grayscale(1) brightness(0.6)';
       if (name) drawImage(ctx, img(`longfist_${name}`), frame * 41, 0, 41, 80, o.x - 21 + wobble.x, o.y - 21 + wobble.y, 41, 80);
       const piece = f.hand[fist];
       if (piece !== EMPTY && (control || f.phase !== 'out')) {
         const at = ballInFist(o, f.dir[fist]);
-        const shake = late ? { x: (Math.floor(now / 50) % 2), y: (Math.floor(now / 50 + 1) % 2) } : { x: 0, y: 0 };
+        const shake = fist === warningFist ? { x: (Math.floor(now / 50) % 2), y: (Math.floor(now / 50 + 1) % 2) } : { x: 0, y: 0 };
         const shown = f.charging === fist && f.chargedHand ? charged(piece) : piece;
         drawBall(shown, at.x - 15 + shake.x, at.y - 15 + shake.y, now);
         if (f.charging === fist && !f.chargedHand) {
@@ -1418,7 +1450,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
           }
         }
       }
-      if (control && !inactive) {
+      if (!f.out && !inactive) {
         ctx.save();
         ctx.translate(o.x, o.y);
         ctx.rotate((90 - f.dir[fist] / DIR_PREC) * Math.PI / 180);
@@ -1517,6 +1549,12 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     const pirate = index === 0 ? currentPirate() : null;
     const k = `${index}${out ? 'out' : ''}${pirate ? JSON.stringify(pirate.face) : ''}`;
     let face = cache.get(k);
+    if (!face && baroning() && index === 1) {
+      face = document.createElement('canvas');
+      face.width = face.height = FACE;
+      drawImage(face.getContext('2d')!, img(out ? 'baron-face-out' : 'baron-face'), 0, out ? 4 : 2);
+      cache.set(k, face);
+    }
     if (!face) cache.set(k, (face = pirate ? faceCanvas(pirate.face, out ? 'really_sad' : 'normal')
       : drawFace(m.looks[index], out, (name) => faceImages.get(name))));
     return face;
@@ -1539,7 +1577,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     }
     const type = glove.type;
     const skin = index === 0 ? currentPirate().face.skin : m.looks[index].colours.skin ?? 'tan';
-    const names = startedMode !== 'Create' && (replays.isPlaying ? m.settings.werewolf : settings.werewolf) ? [`glove_werewolf${type}`, `glove${type}`] : [`glove${type}`];
+    const names = startedMode !== 'Create' && (baroning() || (replays.isPlaying ? m.settings.werewolf : settings.werewolf)) ? [`glove_werewolf${type}`, `glove${type}`] : [`glove${type}`];
     for (const name of names) {
       if (!gloveImages.has(name)) continue;
       const key = `${name}:${glove.colours}:${skin}`;
@@ -1689,6 +1727,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   // ---- The frame ----
 
   function frame(events: InputEvent[]): void {
+    if (finalRowSelected()) { finalRow?.frame(events); return; }
     const liveEvents = pause.input(events, PUZZLE, running);
     if (liveEvents === null) {
       rumbleAudio.sync(null);
@@ -1706,14 +1745,19 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
         const parts = /^list-scroll:([01]):(\d+)$/.exec(command);
         if (parts) listOffsets[Number(parts[1]) as 0 | 1] = Number(parts[2]);
         else if (command.startsWith('fp-')) applyFreeplay(command);
+        else if (command === 'aim-repeat:0' || command === 'aim-repeat:1') {
+          aimReplayMisses = command.endsWith('1');
+          if (aim) aim.replayMisses = aimReplayMisses;
+        }
       }
-      // Resolve due shots and the deadline before accepting further input. A late frame still
-      // credits a ball that actually landed before 2:00, but cannot start a shot after time is up.
-      if (aiming() && aim && running) { aim.update(now); if (aim.result) stop(); }
+      // Resolve due shots and any legacy replay deadline before accepting further input.
+      if (baroning() && baron && running) { baron.update(now); if (baron.result) stop(); }
+      else if (aiming() && aim && running) { aim.update(now); if (aim.result) stop(); }
       else if (match && running) { match.update(now); if (match.settledAt) stop(); }
       handle(events, now);
       if (match && running) {
-        if (aiming()) { aim!.update(now); if (aim!.result) stop(); }
+        if (baroning()) { baron!.update(now); if (baron!.result) stop(); }
+        else if (aiming()) { aim!.update(now); if (aim!.result) stop(); }
         else { match.update(now); if (match.settledAt) stop(); }
       } else if (aiming() && aim?.result) aim.update(now);
     }
@@ -1734,17 +1778,8 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    const text = mode === 'Aim trainer' ? [
-      'Aim trainer: 3 lives. 2 minutes.',
-      '',
-      'Shoot the matching ball from the active hand at target 1. Use the mouse or arrow keys to aim; hold Shift for fine aim.',
-      '',
-      'Left click or Z fires the left hand. Right click or X fires the right. Grey hands are inactive.',
-      '',
-      'Target 2 and the next ball stay visible so you can prepare. Pick a difficulty from Easy (straight in) to Very hard (two bounces, a tiny window or a far bank), or Mixed.',
-      `Every board is new, and it changes about every ${AIM_BOARD_SHOTS} shots. Your previewed target stays ready.`,
-      '',
-      'Each connection scores 1. Each miss costs a life. The round ends at 0 lives or when time runs out.',
+    const text = mode === 'Baron' ? ['Baron', '', 'Survive for 90 seconds or knock out the Baron.'] : mode === 'Aim trainer' ? [
+      'Aim trainer',
     ] : mode === 'Create' ? [
       'Freeplay: a board of your own that never ends.',
       '',
@@ -1784,6 +1819,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
   function backgroundName(): string {
     if (mode === 'Aim trainer') return 'background';
+    if (mode === 'Baron') return 'background_werewolf';
     if (settings.werewolf) return 'background_werewolf';
     if (settings.oneFisted) return 'background_boxing';
     return 'background';
@@ -1798,10 +1834,19 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       return;
     }
     hovered = -1;
-    if (!aiming()) { drawList(0); drawList(1); }
+    if (!aiming()) { drawList(0); if (!baroning() || match.fighters.length > 1) drawList(1); }
+    if (baroning() && match.fighters.length === 1) {
+      outlined('Baron', RIGHT_X + LIST_W / 2, 12, NAME_YELLOW);
+      if (gloveImages.has('glove25')) {
+        let art = paintedGloves.get('baron');
+        if (!art) paintedGloves.set('baron', art = paintGlove(gloveImages.get('glove25'), match.gloves[1], 'tan'));
+        drawImage(ctx, art, RIGHT_X + 12, 42, 58, Math.round(art.height * 58 / art.width));
+      }
+    }
     drawBoard(match.player, running ? now : match.settledAt || match.endedAt || now);
     if (aiming()) drawAimStatus(now);
-    if (finished && !match.result && !aiming()) banner('Stopped', 330);
+    if (finished && baroning()) banner(baron!.result!, 330);
+    else if (finished && !match.result && !aiming()) banner('Stopped', 330);
     if (hovered >= 0) {
       const glove = match.gloves[hovered];
       const target = match.targets[hovered];
@@ -1817,22 +1862,41 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
 
   // ---- Panel ----
 
-  panel.clock(() => mode === 'Aim trainer'
-    ? { label: 'Time left', ms: aim?.remaining(ticks()) ?? AIM_MS, countdown: true, warn: (aim?.remaining(ticks()) ?? AIM_MS) <= 10000 }
+  panel.clock(() => finalRowSelected() ? finalRow?.clock() ?? null : mode === 'Baron'
+    ? { label: 'Time left', ms: baron?.remaining(ticks()) ?? BARON_MS, countdown: true, warn: (baron?.remaining(ticks()) ?? BARON_MS) <= 10000 }
+    : mode === 'Aim trainer'
+    ? aim?.legacy ? { label: 'Time left', ms: aim.remaining(ticks()), countdown: true, warn: aim.remaining(ticks()) <= 10000 } : null
     : { label: 'Time', ms: match ? (match.endedAt || ticks()) - startedAt : 0 });
   const replayBindings = [...KEYS, ...CREATE_KEYS];
   panel.controls(PUZZLE, replayBindings);
 
   const session = panel.session();
+  panel.addSync(() => { session.element.hidden = finalRowSelected(); });
   session.select('Mode', MODES, () => mode, (m) => {
+    finalRow?.suspend();
+    pause.resume();
     mode = m;
     store.set('mode', m);
     match = null;
     aim = null;
+    baron = null;
     finished = showResults = false;
     viewer.on = false;
-  }, { title: 'Fight against opponents, build a board in Freeplay, or practise precision and bounce shots in Aim trainer (3 lives, 2 minutes).' });
-  session.select('Difficulty', AIM_DIFFICULTIES.map(value => ({ value, label: value })), () => aimDifficulty, (d) => {
+  }, { title: 'Fight opponents, build a board in Freeplay, survive the Baron for 90 seconds, or practise shots in Aim trainer.' });
+  const baronPreset = () => BARON_PRESETS.find(p => (Object.keys(BARON_DEFAULTS) as (keyof BaronSettings)[])
+    .every(k => p.settings[k] === baronSettings[k]))?.name ?? 'Custom';
+  session.select('Preset', [...BARON_PRESETS.map(p => ({ value: p.name, label: p.name })), { value: 'Custom', label: 'Custom' }], baronPreset, name => {
+    const preset = BARON_PRESETS.find(p => p.name === name);
+    if (!preset) return;
+    Object.assign(baronSettings, preset.settings);
+    store.set('baron', baronSettings);
+    match = null;
+    baron = null;
+    finished = showResults = false;
+  }, { hidden: () => mode !== 'Baron' });
+  session.select('Difficulty', aimChoices.map(value => ({ value, label: value })), () => aimDifficulty, (d) => {
+    finalRow?.suspend();
+    pause.resume();
     aimDifficulty = d;
     store.set('aimDifficulty', d);
     match = null;
@@ -1840,16 +1904,27 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     finished = showResults = false;
   }, {
     hidden: () => mode !== 'Aim trainer',
-    title: 'Each target is graded by its easiest route. Easy goes straight in; Medium has a fair spread of angles or a bounce near the target; Hard has a tighter angle and a longer bank; Very hard needs two bounces, a window of a degree or less, or a bounce far from the target. Mixed deals all four.',
+    title: 'Targets are graded by their easiest route. Final row practises a single gap on a full board; Low practises the bottom eight safe rows.',
   });
+  session.select('Low difficulty', AIM_DIFFICULTIES.map(value => ({ value, label: value })), () => lowDifficulty, d => {
+    pause.resume();
+    lowDifficulty = d;
+    store.set('aimLowDifficulty', d);
+    match = null; aim = null; finished = showResults = false;
+  }, { hidden: () => mode !== 'Aim trainer' || aimDifficulty !== 'Low' });
   session.toggle('Shot hints', () => aimHints, (on) => { aimHints = on; displayPreferences.set('aimHints', on); }, { keepsSession: true,
-    hidden: () => mode !== 'Aim trainer',
+    hidden: () => mode !== 'Aim trainer' || finalRowSelected(),
     title: 'Shows how many bounces each target\'s easiest route takes, and how wide its window of working angles is.',
   });
   session.toggle('Show working angles', () => aimMouseArea, (on) => { aimMouseArea = on; displayPreferences.set('aimMouseArea', on); }, { keepsSession: true,
-    hidden: () => mode !== 'Aim trainer',
+    hidden: () => mode !== 'Aim trainer' || finalRowSelected(),
     title: 'Shades the angles that connect with target 1, as every mouse position on the board that aims along one, outlined. Green goes straight in, yellow takes one bounce, orange two or more.',
   });
+  session.toggle('Replay missed shots', () => aimReplayMisses, on => {
+    aimReplayMisses = on;
+    store.set('aimReplayMisses', on);
+    if (aim && running && !aim.legacy) { aim.replayMisses = on; replays.command(`aim-repeat:${on ? 1 : 0}`); }
+  }, { keepsSession: true, hidden: () => mode !== 'Aim trainer' || finalRowSelected(), disabled: () => !!replays?.isPlaying });
   session.button('Start', () => {
     if (replays.isPlaying) {
       replays.stop();
@@ -1858,12 +1933,18 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     else start();
   }, {
     variant: 'primary', label: () => (replays?.isPlaying ? 'Start' : running ? 'Stop' : finished ? 'Rumble again' : 'Start'),
+    hidden: finalRowSelected,
   });
   session.button('Pause', () => { if (running && !replays.isPlaying) pause.toggle(); }, {
     label: () => pause.paused ? 'Resume' : 'Pause', disabled: () => !running || replays.isPlaying,
+    hidden: finalRowSelected,
   });
+  session.button('Reset stats', () => {
+    const stats = aim?.stats ?? emptyAimStats;
+    stats.reset(running && aim?.fighter.canFire ? ticks() : undefined);
+  }, { keepsSession: true, hidden: () => mode !== 'Aim trainer' || finalRowSelected(), disabled: () => !!replays?.isPlaying });
   session.button('View stats', () => { showResults = !showResults; }, {
-    hidden: () => !finished || (!match?.result && !aiming()), label: () => (showResults ? 'View board' : 'View stats'),
+    hidden: () => !finished || (!match?.result && !aiming() && !baroning()), label: () => (showResults ? 'View board' : 'View stats'),
   });
   const targeting = () => running && !!match && startedMode === 'Fight' && (settings.enemyRoster.length > 1 || settings.allyRoster.length > 0);
   panel.group(undefined, { hidden: () => !targeting() }).hint(() => {
@@ -1877,12 +1958,14 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     .note(() => `${match?.player.board.bruiseChance ?? 0}% for each ball in the next row`);
 
   const recordNow = () => record[settingsKey()] ?? { wins: 0, losses: 0, best: 0 };
-  panel.score('Aim trainer', { hidden: () => mode !== 'Aim trainer' }).stats(['', 'Now', 'Best'], () => [
-    ['Connections', String(aim?.score ?? 0), String(Math.max(0, ...store.history(aimHistory()).map(g => g.score)))],
-    ['Lives', String(aim?.lives ?? AIM_LIVES), ''],
-  ]);
-  panel.group('Aim trainer', { hidden: () => mode !== 'Aim trainer' }).note(() =>
-    `Shoot target 1 with the matching active hand. Target 2 and its ball preview your next shot. Grey hands are disabled. Each hit scores 1; each miss costs a life. Every board is new, and it changes about every ${AIM_BOARD_SHOTS} shots. Show working angles shades every aim that connects.`);
+  panel.score('Baron', { hidden: () => mode !== 'Baron' })
+    .note(() => baron?.result ?? 'Survive 1:30 or defeat Baron · 2s shots')
+    .stats(['', 'Now'], () => [
+      ['Board damage', baron ? `${baron.damage}% · ${baron.match.player.board.damage} rows` : `${baronSettings.damage}% ±${baronSettings.damageVariance}`],
+      ['Damage taken', String(baron?.match.player.stats.received ?? 0)],
+    ]);
+  const emptyAimStats = new AimStats();
+  panel.score('Practice', { hidden: () => mode !== 'Aim trainer' || finalRowSelected() }).stats(['', ''], () => aimStatsRows(aim?.stats ?? emptyAimStats));
   panel.score('Rumble', { hidden: () => mode !== 'Fight' }).stats(['', 'Now', 'Best'], () => [
     ['Damage sent', match ? String(damageSent(match.player)) : '0', String(recordNow().best || '—')],
     ...(settings.enemyRoster.length ? [['Wins', String(recordNow().wins), `of ${recordNow().wins + recordNow().losses}`]] : []),
@@ -1903,18 +1986,23 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     return rows;
   }
   panel.results(() => {
+    if (finished && showResults && baroning() && baron) return {
+      title: baron.result === 'Baron defeated' ? 'Baron defeated' : `Baron · ${baron.result}`,
+      rows: [
+        ['Time survived', `${((baron.endedAt! - startedAt) / 1000).toFixed(1)}s / 90s`],
+        ['Board damage', `${baron.damage}%`], ['Shots', String(match!.player.stats.shots)],
+        ['Damage taken', String(match!.player.stats.received)],
+        ['Balls popped', String(match!.player.stats.popped)],
+        ['Balls dropped off', String(match!.player.stats.dropped)],
+      ],
+    };
     // Let the final hit/miss remain visible before the results cover the board.
     if (aiming() && aim?.landing && ticks() < aim.landing.until) return null;
     // When time runs out, a ball still in the air lands, and the board stays in view a moment.
     if (aiming() && aim?.result === 'Time up' && ticks() < aim.settledAt! + END_HOLD_MS) return null;
     if (finished && showResults && aiming() && aim) return {
-      title: `Aim trainer · ${aim.difficulty} · ${aim.result}`,
-      averages: sessionAverages(store.history(aimHistory()).map(g => ({ ...g, duty: '' })), { scoreLabel: 'Connections' }),
-      rows: [
-        ['Connections', String(aim.score)], ['Shots', String(aim.shots)],
-        ['Accuracy', aim.shots ? `${Math.round(100 * aim.score / aim.shots)}%` : '—'],
-        ['Lives left', String(aim.lives)], ['Time', `${((aim.endedAt! - startedAt) / 1000).toFixed(1)}s`],
-      ],
+      title: `Aim trainer · ${aim.low ? 'Low · ' : ''}${aim.difficulty} · ${aim.result}`,
+      rows: aimStatsRows(aim.stats),
     };
     if (!finished || !showResults || !match || !match.result) return null;
     const s = match.player.stats;
@@ -2196,18 +2284,44 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     { label: 'Damage', value: (g) => String(g.score) },
     { label: 'Time', value: (g) => typeof g.ms === 'number' ? `${(g.ms / 1000).toFixed(0)}s` : '' },
   ], 'Past rumbles', replayAction, false);
-  historyGroup(panel, () => mode === 'Aim trainer' ? store.history(aimHistory()) : null, [
+  historyGroup(panel, () => mode === 'Aim trainer' && aim?.legacy ? store.history(aimHistory()) : null, [
     { label: 'Result', value: g => String(g.result ?? '') },
-    { label: 'Connections', value: g => String(g.score) },
-    { label: 'Shots', value: g => String(g.shots ?? 0) },
-    { label: 'Time', value: g => `${(Number(g.ms ?? 0) / 1000).toFixed(0)}s` },
+    { label: 'Accuracy', value: g => typeof g.accuracy === 'number' ? `${Math.round(g.accuracy)}%` : g.shots ? `${Math.round(100 * g.score / Number(g.shots))}%` : '—' },
+    { label: 'Avg. time to shoot', value: g => typeof g.averageAimMs === 'number' ? `${(g.averageAimMs / 1000).toFixed(2)}s` : '—' },
+    { label: 'Hits', value: g => `${g.score}/${g.shots ?? 0}` },
   ], 'Past aim training', replayAction, false);
+  historyGroup(panel, () => mode === 'Baron' ? store.history(baronHistory()) : null, [
+    { label: 'Result', value: g => String(g.result ?? '') },
+    { label: 'Survived', value: g => `${(Number(g.ms ?? 0) / 1000).toFixed(1)}s` },
+    { label: 'Damage', value: g => `${g.damage ?? 0}%` },
+  ], 'Past Baron runs', replayAction, false);
 
   function save(): void {
     store.set('settings', settings);
   }
   // Settings can change mid-fight: the first change abandons the fight (see Panel.sessionLock).
   const off = { disabled: () => false };
+  const baronOptions = panel.settings.group('Baron', { hidden: () => mode !== 'Baron' });
+  for (const [label, valueKey, varianceKey, min, max, step, title] of [
+    ['Board damage (%)', 'damage', 'damageVariance', 0, 100, 1, 'Damage is rolled once at the start. Every 6% blocks a row at the top.'],
+    ['Punch interval (s)', 'punchSeconds', 'punchVariance', 1, 90, 0.5, 'Base seconds between Baron punches, each 6 wide and 4 long. Intervals ramp from 1.5× at the start to 0.75× at 90 seconds.'],
+    ['Punch bruises (%)', 'bruises', 'bruiseVariance', 0, 50, 1, 'Share of each punch that is bruised, up to the usual 50% cap. Rolled for each punch.'],
+    ['Sprinkle interval (s)', 'sprinkleSeconds', 'sprinkleVariance', 1, 90, 0.5, 'Base seconds between sprinkles, each 9 Baron balls. Intervals ramp from 1.5× at the start to 0.75× at 90 seconds.'],
+  ] as const) {
+    const row = baronOptions.row(2);
+    row.element.style.alignItems = 'end';
+    const setBaron = (key: keyof BaronSettings, value: number) => {
+      baronSettings[key] = value;
+      store.set('baron', baronSettings);
+      match = null;
+      baron = null;
+      finished = showResults = false;
+    };
+    row.number(label, () => baronSettings[valueKey], v => setBaron(valueKey, v), { min, max, step, title });
+    row.number(`${label.split(' (')[0]} variance (±${label.endsWith('(s)') ? 's' : '%'})`, () => baronSettings[varianceKey], v => setBaron(varianceKey, v), {
+      min: 0, max, step, title: 'Uniform variation either side of the value, limited to its allowed range.',
+    });
+  }
 
   // Rosters, as Swordfight's: how many, then each NPC's type, bludgeon and skill.
   const npcBludgeons: Option<number>[] = [{ value: -1, label: 'Random' }, ...orderedBludgeonOptions];
@@ -2286,7 +2400,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     { value: 'random', label: 'Either wall' }, { value: 'left', label: 'The left wall' }, { value: 'right', label: 'The right wall' },
   ] as Option<FightRules['side']>[], () => settings.rules.side, (side) => rule((r) => { r.side = side; }), { ...off, title: 'Which wall a punch comes from.' });
 
-  const fight = panel.settings.group('Fight', { hidden: () => mode === 'Aim trainer' });
+  const fight = panel.settings.group('Fight', { hidden: () => mode === 'Aim trainer' || mode === 'Baron' });
   fight.toggle('Boxing (one fist)', () => settings.oneFisted, (on) => { settings.oneFisted = on; save(); }, { ...off,
     title: 'The one-fisted variant: a single fist in the middle, aiming 10° to 170°.' });
   fight.toggle('Werewolf rumbling', () => settings.werewolf, setWerewolf, {
@@ -2338,7 +2452,15 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   display.toggle('Show where the ball lands', () => showLanding, (on) => { showLanding = on; displayPreferences.set('showLanding', on); }, { keepsSession: true,
     title: 'A faded ball where each fist’s shot would come to rest.',
   });
-  panel.settings.group('Reset', { hidden: () => mode === 'Aim trainer' }).button('Reset to defaults', () => { settings = structuredClone(DEFAULTS); save(); }, off);
+  panel.settings.group('Reset', { hidden: () => mode === 'Aim trainer' }).button('Reset to defaults', () => {
+    if (mode === 'Baron') {
+      Object.assign(baronSettings, BARON_DEFAULTS);
+      store.set('baron', baronSettings);
+      match = null;
+      baron = null;
+      finished = showResults = false;
+    } else { settings = structuredClone(DEFAULTS); save(); }
+  }, off);
 
   const replaySettingsCodec: ReplaySettingsCodec = {
     currentVersion: 4,
@@ -2348,15 +2470,29 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
   };
   let savedSettings: Settings | null = null;
   let savedMode: Mode | null = null;
-  let savedDifficulty: AimDifficulty | null = null;
+  let savedDifficulty: AimSelection | null = null;
+  let savedLowDifficulty: AimDifficulty | null = null;
+  let savedAimReplayMisses: boolean | null = null;
   let savedCreate: CreateSettings | null = null;
+  let savedBaronSettings: BaronSettings | null = null;
   replays = new ReplayRecorder(PUZZLE, store, panel, ticks, (tape: PuzzleReplay) => {
     savedSettings ??= structuredClone(settings);
     savedMode ??= mode;
     settings = structuredClone(tape.settings as Settings);
-    mode = settings.aimTrainer ? 'Aim trainer' : settings.freeplay ? 'Create' : 'Fight';
+    mode = settings.aimTrainer ? 'Aim trainer' : settings.freeplay ? 'Create' : settings.baron ? 'Baron' : 'Fight';
+    if (settings.baron) {
+      savedBaronSettings ??= { ...baronSettings };
+      Object.assign(baronSettings, settings.baron);
+    }
     savedDifficulty ??= aimDifficulty;
-    aimDifficulty = settings.aimDifficulty ?? 'Mixed';
+    savedLowDifficulty ??= lowDifficulty;
+    savedAimReplayMisses ??= aimReplayMisses;
+    aimReplayMisses = settings.aimReplayMisses === true;
+    delete settings.aimReplayMisses;
+    const lowDamage = settings.aimLow && settings.damageLevel > 0 ? settings.damageLevel : LOW_DAMAGE_LEVEL;
+    aimDifficulty = settings.aimLow ? 'Low' : settings.aimDifficulty ?? 'Mixed';
+    if (settings.aimLow) lowDifficulty = settings.aimDifficulty ?? 'Mixed';
+    delete settings.aimLow;
     if (settings.freeplay) {
       savedCreate ??= structuredClone(create);
       Object.assign(create, loadCreateSettings(settings.freeplay));
@@ -2368,16 +2504,24 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       palette = null;
       viewer.on = false;
     }
+    const legacyAim = settings.aimTrainer === 6;
     delete settings.aimTrainer;
     delete settings.aimDifficulty;
     delete settings.freeplay;
+    const baronVersion = settings.baronVersion ?? 1;
+    delete settings.baron;
+    delete settings.baronVersion;
     const seed = (tape.seed as { seed?: unknown })?.seed;
     if (typeof seed !== 'number') throw new Error('Invalid Rumble replay seed');
     simulationVersion = tape.simulatorVersion ?? 1;
-    start(seed, mode);
+    start(seed, mode, true, baronVersion, legacyAim, lowDamage);
   }, () => {
     if (running) stop();
     simulationVersion = 6;
+    if (savedBaronSettings) {
+      Object.assign(baronSettings, savedBaronSettings);
+      savedBaronSettings = null;
+    }
     if (savedSettings) {
       settings = savedSettings;
       savedSettings = null;
@@ -2391,23 +2535,32 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
       aimDifficulty = savedDifficulty;
       savedDifficulty = null;
     }
+    if (savedLowDifficulty !== null) { lowDifficulty = savedLowDifficulty; savedLowDifficulty = null; }
+    if (savedAimReplayMisses !== null) { aimReplayMisses = savedAimReplayMisses; savedAimReplayMisses = null; }
     if (savedMode !== null) {
       mode = savedMode;
       savedMode = null;
-      if (mode !== startedMode) { match = null; aim = null; finished = showResults = false; }
+      if (mode !== startedMode) { match = null; aim = null; baron = null; finished = showResults = false; }
     }
   }, (seed) => typeof (seed as { seed?: unknown })?.seed === 'number', setReplayTime, () => frame([]), replaySettingsCodec, () => !running || replays.isPlaying);
 
-  if (import.meta.env.DEV) (window as unknown as { __rumble: unknown }).__rumble = { get match() { return match; }, get aim() { return aim; } };
+  finalRow = await createGapPractice(context, { active: finalRowSelected, clock: false });
+  if (import.meta.env.DEV) (window as unknown as { __rumble: unknown }).__rumble = { get match() { return match; }, get aim() { return aim; }, get baron() { return baron; } };
 
   // Taken over, the replay's settings are the game's: the player's own aren't put back afterwards.
   replays.onTakeOver = () => {
     savedSettings = null;
     if (savedCreate) saveCreate();
     savedCreate = null;
+    if (savedBaronSettings) store.set('baron', baronSettings);
+    savedBaronSettings = null;
     savedMode = null;
     if (savedDifficulty !== null) store.set('aimDifficulty', aimDifficulty);
     savedDifficulty = null;
+    if (savedLowDifficulty !== null) store.set('aimLowDifficulty', lowDifficulty);
+    savedLowDifficulty = null;
+    if (savedAimReplayMisses !== null) store.set('aimReplayMisses', aimReplayMisses);
+    savedAimReplayMisses = null;
   };
   // What decides how the game goes on; replays check it after every recorded input.
   replays.controls = replayControls(
@@ -2422,7 +2575,7 @@ export default (async ({ screen, input, panel, store, ticks: rawTicks, setReplay
     { id: 'viewerShuffle', defaultKey: 'r' }],
     { next: [']'], prev: ['['], fireL: ['arrowup'], erase: ['delete'] },
   );
-  replays.fingerprint = () => aiming() ? stateText(match, aim, running, finished) : stateText(match, running, finished);
+  replays.fingerprint = () => baroning() ? stateText(match, baron, running, finished) : aiming() ? stateText(match, aim, running, finished) : stateText(match, running, finished);
 
   // Opening a replay file ends a game in progress, as its Stop button would.
   replays.setStopLive(() => { if (running) stop(); });
