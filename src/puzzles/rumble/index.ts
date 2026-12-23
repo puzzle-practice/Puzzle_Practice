@@ -1871,7 +1871,6 @@ export default (async context => {
   panel.controls(PUZZLE, replayBindings);
 
   const session = panel.session();
-  panel.addSync(() => { session.element.hidden = finalRowSelected(); });
   session.select('Mode', MODES, () => mode, (m) => {
     finalRow?.suspend();
     pause.resume();
@@ -1926,23 +1925,24 @@ export default (async context => {
     if (aim && running && !aim.legacy) { aim.replayMisses = on; replays.command(`aim-repeat:${on ? 1 : 0}`); }
   }, { keepsSession: true, hidden: () => mode !== 'Aim trainer' || finalRowSelected(), disabled: () => !!replays?.isPlaying });
   session.button('Start', () => {
+    if (finalRowSelected()) { if (finalRow?.running) finalRow.stop(); else finalRow?.start(); return; }
     if (replays.isPlaying) {
       replays.stop();
       if (!replays.isPlaying) start();
     } else if (running) stop();
     else start();
   }, {
-    variant: 'primary', label: () => (replays?.isPlaying ? 'Start' : running ? 'Stop' : finished ? 'Rumble again' : 'Start'),
-    hidden: finalRowSelected,
+    variant: 'primary', label: () => finalRowSelected() ? finalRow?.running ? 'Stop' : 'Start' : (replays?.isPlaying ? 'Start' : running ? 'Stop' : finished ? 'Rumble again' : 'Start'),
   });
-  session.button('Pause', () => { if (running && !replays.isPlaying) pause.toggle(); }, {
-    label: () => pause.paused ? 'Resume' : 'Pause', disabled: () => !running || replays.isPlaying,
-    hidden: finalRowSelected,
+  session.button('Pause', () => { if (finalRowSelected()) finalRow?.togglePause(); else if (running && !replays.isPlaying) pause.toggle(); }, {
+    label: () => (finalRowSelected() ? finalRow?.paused : pause.paused) ? 'Resume' : 'Pause',
+    disabled: () => finalRowSelected() ? !finalRow?.running : !running || replays.isPlaying,
   });
   session.button('Reset stats', () => {
+    if (finalRowSelected()) { finalRow?.resetStats(); return; }
     const stats = aim?.stats ?? emptyAimStats;
     stats.reset(running && aim?.fighter.canFire ? ticks() : undefined);
-  }, { keepsSession: true, hidden: () => mode !== 'Aim trainer' || finalRowSelected(), disabled: () => !!replays?.isPlaying });
+  }, { keepsSession: true, hidden: () => mode !== 'Aim trainer', disabled: () => !!replays?.isPlaying });
   session.button('View stats', () => { showResults = !showResults; }, {
     hidden: () => !finished || (!match?.result && !aiming() && !baroning()), label: () => (showResults ? 'View board' : 'View stats'),
   });
@@ -2544,7 +2544,7 @@ export default (async context => {
     }
   }, (seed) => typeof (seed as { seed?: unknown })?.seed === 'number', setReplayTime, () => frame([]), replaySettingsCodec, () => !running || replays.isPlaying);
 
-  finalRow = await createGapPractice(context, { active: finalRowSelected, clock: false });
+  finalRow = await createGapPractice(context, { active: finalRowSelected, clock: false, sessionControls: false, title: 'Final row' });
   if (import.meta.env.DEV) (window as unknown as { __rumble: unknown }).__rumble = { get match() { return match; }, get aim() { return aim; }, get baron() { return baron; } };
 
   // Taken over, the replay's settings are the game's: the player's own aren't put back afterwards.

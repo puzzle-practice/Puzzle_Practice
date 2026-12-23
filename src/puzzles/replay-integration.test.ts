@@ -66,6 +66,7 @@ function canvasContext() {
     createLinearGradient: () => ({ addColorStop() {} }),
     createRadialGradient: () => ({ addColorStop() {} }),
     getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
   }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => {} });
 }
 function panelHarness(syncTableActions = false) {
@@ -350,111 +351,128 @@ describe('Rumble aim trainer sessions', () => {
     return { ...harness, instance, store, aim, advance, advanceTo, land, fire };
   }
 
-  it('pauses the countdown and flight, saves connections, and replays the same targets and results', async () => {
+  it('pauses flight and aim time, stays open ended, and keeps statistics in memory', async () => {
     const h = await setup();
     h.fire(true);
-    expect(h.aim().fighter.flight).not.toBeNull();
     h.buttons.get('Play::Pause')!();
-    const pausedClock = h.clocks();
-    h.advance(60000);
-    expect(h.clocks()).toEqual(pausedClock);
-    expect(h.aim().score).toBe(0);
-    h.buttons.get('Play::Pause')!();
-    h.land();
-    expect(h.aim().score).toBe(1);
+    h.advance(60_000);
+    expect(h.aim().stats.completed).toBe(0);
+    h.buttons.get('Play::Pause')!(); h.land();
     for (let i = 0; i < 7; i++) { h.fire(true); h.land(); }
+    h.fire(false); h.land(); h.advance(AIM_MS + 1000);
+    expect(h.aim().result).toBeNull();
+    expect(h.aim().stats.hits).toBe(8);
+    expect(h.aim().stats.completed).toBe(9);
     expect(h.aim().boardNumber).toBeGreaterThanOrEqual(3);
-    h.fire(false); h.land();
-    h.advance(Math.ceil((h.clocks()[0] as { ms: number }).ms));
-    expect(h.aim().result).toBe('Time up');
-    expect(h.aim().score).toBe(8);
-    expect(h.aim().lives).toBe(2);
-    // The board stays in view a moment before the results.
-    expect(h.results()[0]).toBeNull();
-    h.advance(END_HOLD_MS);
-    expect(h.results()[0]).toMatchObject({ title: 'Aim trainer · Mixed · Time up' });
-    expect(h.store.history(AIM_HISTORY)).toHaveLength(1);
-    expect(h.store.history(AIM_HISTORY)[0]).toMatchObject({ score: 8, shots: 9, lives: 2, ms: AIM_MS });
-    const recorder = captured.recorders[0], expected = recorder.fingerprint!();
+    expect(h.clocks()[0]).toBeNull();
+    h.buttons.get('Play::Start')!();
+    expect(h.results()[0]).toMatchObject({ title: 'Aim trainer · Mixed · Stopped', rows: expect.arrayContaining([['Accuracy', '89%'], ['Hits', '8/9']]) });
+    expect(h.store.history(AIM_HISTORY)).toHaveLength(0);
     await replayWrites.idle();
-    const before = JSON.parse(exportAll()).data, [tape] = await listReplayFiles('rumble');
-    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
-    expect(await recorder.playAt(tape.at, tape.runId)).toBe(true);
-    perf.mockReturnValue(tape.duration); h.instance.frame([]);
-    expect(recorder.fingerprint!()).toBe(expected);
-    expect(JSON.parse(exportAll()).data).toEqual(before);
+    expect(await listReplayFiles('rumble')).toEqual([]);
     expect(captured.sounds).not.toContain('charged');
     h.instance.dispose?.();
   });
 
-  it('ignores the inactive hand and ends on the third miss, then starts with fresh lives', async () => {
+  it('ignores the inactive hand, continues after misses, and resets statistics independently', async () => {
     const h = await setup();
     const wrong = h.aim().current.fist === 0 ? 'x' : 'z';
     h.instance.frame([{ type: 'keydown', key: wrong }, { type: 'keyup', key: wrong }]);
     expect(h.aim().shots).toBe(0);
-    for (let i = 0; i < 2; i++) {
-      h.fire(false);
-      h.advanceTo(h.aim().fighter.flight!.end + AIM_LANDING_MS);
-    }
-    h.fire(false);
-    const end = h.aim().fighter.flight!.end;
-    // Set the clock directly: subtracting and adding fractional flight times can
-    // leave it just before impact because of floating-point rounding.
-    h.advanceTo(end);
-    expect(h.aim().result).toBe('Out of lives');
-    expect(h.aim().landing).toMatchObject({ hit: false });
-    expect(h.results()[0]).toBeNull();
-    h.advanceTo(end + AIM_LANDING_MS - 1);
-    expect(h.results()[0]).toBeNull();
-    h.advanceTo(end + AIM_LANDING_MS);
-    expect(h.results()[0]).toMatchObject({ title: 'Aim trainer · Mixed · Out of lives' });
-    expect(h.store.history(AIM_HISTORY)[0]).toMatchObject({ score: 0, shots: 3, lives: 0 });
-    h.buttons.get('Play::Start')!(); h.instance.frame([]);
-    expect(h.aim().lives).toBe(3);
-    expect(h.aim().score).toBe(0);
-    expect(h.aim().remaining(6000)).toBeGreaterThan(0);
+    for (let i = 0; i < 5; i++) { h.fire(false); h.land(); }
+    expect(h.aim().result).toBeNull();
+    expect(h.aim().stats.completed).toBe(5);
+    expect(h.aim().stats.accuracy).toBe(0);
+    const target = h.aim().current;
+    h.buttons.get('Play::Reset stats')!();
+    expect(h.aim().current).toBe(target);
+    expect(h.aim().stats.completed).toBe(0);
+    h.fire(true); h.land();
+    expect(h.aim().stats.accuracy).toBe(100);
+    h.buttons.get('Play::Start')!(); h.buttons.get('Play::Start')!(); h.instance.frame([]);
+    expect(h.aim().stats.completed).toBe(0);
+    expect(h.aim().result).toBeNull();
     h.instance.dispose?.();
   });
 
-  it('restores the selected mode after watching trainer footage from Fight', async () => {
+  it('retains a missed Low target until retry and excludes feedback review time', async () => {
+    const h = await setup('Low');
+    h.toggles.get('Play::Replay missed shots')!(true);
+    const target = h.aim().current, cells = [...h.aim().fighter.board.cells];
+    h.advance(800); h.fire(false); h.land(); h.advance(30_000);
+    expect(h.aim().retrying).toBe(true);
+    expect(h.aim().current).toBe(target);
+    expect(h.aim().fighter.board.cells).toEqual(cells);
+    expect(h.aim().stats.completed).toBe(1);
+    const key = target.fist ? 'x' : 'z';
+    h.instance.frame([{ type: 'keydown', key }, { type: 'keyup', key }]);
+    expect(h.aim().canFire(target.fist)).toBe(true);
+    expect(h.aim().stats.shots).toBe(1);
+    h.advance(1200); h.fire(true); h.land();
+    expect(h.aim().stats.accuracy).toBe(50);
+    expect(h.aim().stats.averageMs).toBe(1000);
+    expect(h.aim().current).not.toBe(target);
+    h.instance.dispose?.();
+  });
+
+  it('uses shared start, stop, pause and reset controls for Final row', async () => {
+    const { GapDemo } = await import('./rumble/gap-demo');
+    const updates = vi.spyOn(GapDemo.prototype, 'update');
+    const h = await setup('Final row'), gap = updates.mock.contexts.at(-1)! as InstanceType<typeof GapDemo>;
+    expect(gap).toBeDefined();
+    h.instance.frame([{ type: 'keydown', key: 'escape' }]);
+    const count = updates.mock.calls.length;
+    h.advance(3000);
+    expect(updates).toHaveBeenCalledTimes(count);
+    h.instance.frame([{ type: 'keydown', key: 'escape' }]);
+    h.advance(800); gap.fire(900); gap.update(gap.flight!.end);
+    expect(gap.stats.completed).toBe(1);
+    h.buttons.get('Play::Reset stats')!();
+    expect(gap.stats.completed).toBe(0);
+    h.buttons.get('Play::Start')!();
+    const stopped = updates.mock.calls.length; h.advance(3000);
+    expect(updates).toHaveBeenCalledTimes(stopped);
+    h.instance.dispose?.();
+  });
+
+  it('plays legacy timed footage and restores the selected mode afterwards', async () => {
     const h = await setup();
-    for (let i = 0; i < 3; i++) { h.fire(false); h.land(); }
-    await replayWrites.idle();
-    const [tape] = await listReplayFiles('rumble');
-    h.selections.get('Play::Mode')!('Fight');
-    const recorder = captured.recorders[0];
-    vi.spyOn(performance, 'now').mockReturnValue(0);
-    expect(await recorder.playAt(tape.at, tape.runId)).toBe(true);
-    expect(h.clocks()[0]).toMatchObject({ label: 'Time left', countdown: true });
-    recorder.stop();
-    expect(h.clocks()[0]).toMatchObject({ label: 'Time', ms: 0 });
-    expect(h.results()[0]).toBeNull();
-    expect(h.store.get('mode', '')).toBe('Fight');
+    h.buttons.get('Play::Start')!(); h.selections.get('Play::Mode')!('Fight');
+    h.buttons.get('Play::Start')!(); h.advance(10);
+    const recorder = captured.recorders[0], tape = recorder.finish('Legacy fixture')!;
+    h.buttons.get('Play::Start')!();
+    tape.at++; tape.runId = crypto.randomUUID(); tape.duration = 10; tape.frames = []; tape.steps = [];
+    delete tape.checks;
+    tape.settings = { ...(tape.settings as object), aimTrainer: 6, aimDifficulty: 'Mixed' };
+    const { encodeReplayBlob, replayMetadata } = await import('../core/replay');
+    const { saveReplayFile } = await import('../core/replay-storage');
+    const blob = await encodeReplayBlob(tape);
+    await saveReplayFile({ metadata: replayMetadata(tape, blob.size), blob });
     h.instance.dispose?.();
+    const watching = await setup();
+    watching.buttons.get('Play::Start')!(); watching.selections.get('Play::Mode')!('Fight');
+    const playback = captured.recorders.at(-1)!;
+    await vi.waitFor(() => expect(playback.hasPlayableAt(tape.at, tape.runId)).toBe(true));
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await playback.playAt(tape.at, tape.runId)).toBe(true);
+    watching.instance.frame([]);
+    expect(watching.clocks()[0]).toMatchObject({ label: 'Time left', ms: AIM_MS, countdown: true });
+    playback.stop();
+    expect(watching.clocks()[0]).toMatchObject({ label: 'Time', ms: 0 });
+    expect(watching.store.get('mode', '')).toBe('Fight');
+    watching.instance.dispose?.();
   });
 
-  it('keeps each difficulty\'s history apart and replays a round at its own difficulty', async () => {
+  it('starts each chosen difficulty with fresh session statistics and no saved history', async () => {
     const h = await setup('Very hard');
-    expect(h.aim().difficulty).toBe('Very hard');
     expect(h.aim().current.difficulty).toBe('Very hard');
-    for (let i = 0; i < 3; i++) { h.fire(false); h.land(); }
-    expect(h.results()[0]).toMatchObject({ title: 'Aim trainer · Very hard · Out of lives' });
-    expect(h.store.history(`${AIM_HISTORY}:Very hard`)[0]).toMatchObject({ score: 0, shots: 3, difficulty: 'Very hard' });
-    expect(h.store.history(AIM_HISTORY)).toHaveLength(0);
-    await replayWrites.idle();
-    const [tape] = await listReplayFiles('rumble');
-    const recorder = captured.recorders[0], expected = recorder.fingerprint!(), live = h.aim();
-    h.selections.get('Play::Difficulty')!('Easy');
-    const perf = vi.spyOn(performance, 'now').mockReturnValue(0);
-    expect(await recorder.playAt(tape.at, tape.runId)).toBe(true);
-    perf.mockReturnValue(tape.duration); h.instance.frame([]);
-    expect(h.aim()).not.toBe(live);
-    expect(h.aim().difficulty).toBe('Very hard');
-    expect(recorder.fingerprint!()).toBe(expected);
-    recorder.stop();
-    expect(h.store.get('aimDifficulty', '')).toBe('Easy');
-    h.buttons.get('Play::Start')!(); h.instance.frame([]);
+    h.fire(true); h.land(); h.fire(false); h.land(); h.buttons.get('Play::Start')!();
+    expect(h.results()[0]).toMatchObject({ title: 'Aim trainer · Very hard · Stopped', rows: expect.arrayContaining([['Accuracy', '50%']]) });
+    expect(h.store.history(`${AIM_HISTORY}:Very hard`)).toHaveLength(0);
+    await replayWrites.idle(); expect(await listReplayFiles('rumble')).toEqual([]);
+    h.selections.get('Play::Difficulty')!('Easy'); h.buttons.get('Play::Start')!(); h.instance.frame([]);
     expect(h.aim().difficulty).toBe('Easy');
+    expect(h.aim().stats.completed).toBe(0);
     h.instance.dispose?.();
   });
 });

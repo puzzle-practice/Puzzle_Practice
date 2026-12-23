@@ -17,6 +17,8 @@ const X = 93, Y = 41;
 interface GapPracticeOptions {
   active?: () => boolean;
   clock?: boolean;
+  sessionControls?: boolean;
+  title?: string;
 }
 
 export async function createGapPractice({ screen, input, panel, store, ticks: rawTicks }: PuzzleContext, options: GapPracticeOptions = {}) {
@@ -51,18 +53,22 @@ export async function createGapPractice({ screen, input, panel, store, ticks: ra
     model.autoAt = autoAt;
   };
   const onBoard = (x: number, y: number) => x >= X && x < X + VIEW_W && y >= Y && y < Y + VIEW_H;
-  const actions = panel.group(undefined, { hidden: () => !(options.active?.() ?? true) });
-  actions.button('Start', () => running ? stop() : start(), { variant: 'primary', label: () => running ? 'Stop' : 'Start' });
-  actions.button('Pause', () => { if (running) pause.toggle(); }, { label: () => pause.paused ? 'Resume' : 'Pause', disabled: () => !running });
-  const controls = panel.group(undefined, { hidden: () => !(options.active?.() ?? true) });
+  const togglePause = () => { if (running) pause.toggle(); };
+  const resetStats = () => model.stats.reset(running && model.canFire ? ticks() : undefined);
+  if (options.sessionControls !== false) {
+    const actions = panel.group(undefined, { hidden: () => !(options.active?.() ?? true) });
+    actions.button('Start', () => running ? stop() : start(), { variant: 'primary', label: () => running ? 'Stop' : 'Start' });
+    actions.button('Pause', togglePause, { label: () => pause.paused ? 'Resume' : 'Pause', disabled: () => !running });
+  }
+  const controls = panel.group(options.title, { hidden: () => !(options.active?.() ?? true) });
   controls.toggle('Show working angles', () => showWorkingAngles, on => { showWorkingAngles = on; }, { keepsSession: true });
   controls.toggle('Randomise test order', () => model.randomOrder, on => model.setRandomOrder(on), { keepsSession: true });
   controls.toggle('2s jiggle', () => model.warning, on => { model.setTimed(on, ticks()); if (!running) model.autoAt = null; }, { keepsSession: true });
   controls.toggle('Replay missed shots', () => model.replayMisses, on => {
     model.setReplayMisses(on, ticks()); store.set('gapReplayMisses', on);
   }, { keepsSession: true });
-  panel.score('Practice', { hidden: () => !(options.active?.() ?? true) }).stats(['', ''], () => aimStatsRows(model.stats))
-    .button('Reset stats', () => model.stats.reset(running && model.canFire ? ticks() : undefined), { keepsSession: true });
+  const stats = panel.score('Practice', { hidden: () => !(options.active?.() ?? true) }).stats(['', ''], () => aimStatsRows(model.stats));
+  if (options.sessionControls !== false) stats.button('Reset stats', resetStats, { keepsSession: true });
   const clock = () => running && model.autoAt !== null ? { label: 'Auto-fire in', ms: Math.max(0, model.autoAt - ticks()), countdown: true } : null;
   if (options.clock !== false) panel.clock(clock);
   const drawBall = (piece: number, x: number, y: number, frame = 0, alpha = 1) => {
@@ -137,6 +143,7 @@ export async function createGapPractice({ screen, input, panel, store, ticks: ra
   return {
     model,
     clock,
+    start, stop, togglePause, resetStats,
     suspend: stop,
     get running() { return running; },
     get paused() { return pause.paused; },

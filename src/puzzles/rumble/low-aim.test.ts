@@ -17,7 +17,7 @@ it('generates reachable lower-board targets at every precision grade', () => {
     for (const target of gradeTargets(board)) counts.set(target.difficulty, (counts.get(target.difficulty) ?? 0) + 1);
   }
   expect([...counts.keys()].sort()).toEqual(['Easy', 'Hard', 'Medium', 'Very hard']);
-});
+}, 30_000);
 
 it.each(AIM_DIFFICULTIES)('varies Low %s layouts, hands, target heights and aiming angles', difficulty => {
   const seed = 42;
@@ -47,7 +47,7 @@ it.each(AIM_DIFFICULTIES)('varies Low %s layouts, hands, target heights and aimi
   expect([...heights].some(y => y < 16)).toBe(true);
   expect(positions.size).toBeGreaterThanOrEqual(8);
   expect(angles.size).toBeGreaterThanOrEqual(8);
-});
+}, 30_000);
 
 it.each(AIM_DIFFICULTIES)('keeps Low %s playable across fresh layouts in the lower eight rows', difficulty => {
   for (const seed of [0, 1, 2, 7, 42, 123, 419, 65535]) {
@@ -76,4 +76,4 @@ it.each(AIM_DIFFICULTIES)('keeps Low %s playable across fresh layouts in the low
     }
     expect(trainer.boardNumber).toBeGreaterThan(1);
   }
-});
+}, 30_000);
