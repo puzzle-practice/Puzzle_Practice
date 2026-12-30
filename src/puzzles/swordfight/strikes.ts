@@ -33,8 +33,8 @@ const SHAFT_PROTOTYPES: number[][][] = [
   [[1, 1, 1, 2, 2, 2], [0, 3, 1, 2, 3, 0], [0, 3, 3, 3, 3, 0], [0, 0, 2, 1, 0, 0], [3, 0, 2, 1, 0, 3]],
   [[1, 1, 3, 0, 2, 2], [2, 2, 3, 1, 1, 1], [2, 2, 2, 3, 1, 1], [3, 2, 0, 3, 1, 3], [3, 2, 2, 1, 1, 3], [2, 2, 3, 0, 1, 1]],
 ];
-/** Fixed stick colours, bottom first: blue, red, green, with yellow tip corners. */
-const STICK_PATTERN = [[2, 2, 0, 0, 1, 1], [2, 2, 0, 0, 1, 1], [3, 2, 0, 0, 1, 3]];
+/** Fixed stick colours, bottom first: red, blue, green, with yellow tip corners. */
+const STICK_PATTERN = [[0, 0, 2, 2, 1, 1], [0, 0, 2, 2, 1, 1], [3, 0, 2, 2, 1, 3]];
 export const STICK = 127;
 
 /** Sword names (the game's item names). */

@@ -72,8 +72,8 @@ describe('sword patterns', () => {
     }
   });
 
-  it('keeps stick strikes and sprinkles blue-red-green for every saved colour choice', () => {
-    const rows = [[2, 2, 0, 0, 1, 1], [2, 2, 0, 0, 1, 1], [3, 2, 0, 0, 1, 3]];
+  it('keeps stick strikes and sprinkles red-blue-green for every saved colour choice', () => {
+    const rows = [[0, 0, 2, 2, 1, 1], [0, 0, 2, 2, 1, 1], [3, 0, 2, 2, 1, 3]];
     for (let primary = 0; primary < 8; primary++) for (let secondary = 0; secondary < 8; secondary++) {
       const stick = new Sword(STICK, primary, secondary);
       for (let y = 0; y < 13; y++) for (let x = 0; x < 6; x++) {
@@ -82,7 +82,7 @@ describe('sword patterns', () => {
       }
       const sprinkles = sprinklePieces(stick, [3, 3, 3, 3, 3, 3]);
       expect(sprinkles.map((column) => column?.map(colour))).toEqual([
-        [2, 2, 2], [2, 2, 2], [0, 0, 0], [0, 0, 0], [1, 1, 1], [1, 1, 1],
+        [0, 0, 0], [0, 0, 0], [2, 2, 2], [2, 2, 2], [1, 1, 1], [1, 1, 1],
       ]);
     }
   });
@@ -93,8 +93,8 @@ describe('sword patterns', () => {
     const placed = new StrikePlacer().place(new Board(), stick, strikes);
     const columns = new Map(placed.flatMap((strike) => strike.pieces.flatMap((column, x) => column ? [[x, column.map(colour)] as const] : [])));
     expect([...columns.keys()].sort()).toEqual([0, 1, 2, 3, 4, 5]);
-    expect(columns.get(1)).toEqual([2, 2, 2, 2, 2, 2]);
-    expect(columns.get(2)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(columns.get(1)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(columns.get(2)).toEqual([2, 2, 2, 2, 2, 2]);
     expect(columns.get(4)).toEqual([1, 1, 1, 1, 1, 1]);
   });
 });
