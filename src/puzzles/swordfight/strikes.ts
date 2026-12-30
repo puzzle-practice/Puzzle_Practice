@@ -33,7 +33,8 @@ const SHAFT_PROTOTYPES: number[][][] = [
   [[1, 1, 1, 2, 2, 2], [0, 3, 1, 2, 3, 0], [0, 3, 3, 3, 3, 0], [0, 0, 2, 1, 0, 0], [3, 0, 2, 1, 0, 3]],
   [[1, 1, 3, 0, 2, 2], [2, 2, 3, 1, 1, 1], [2, 2, 2, 3, 1, 1], [3, 2, 0, 3, 1, 3], [3, 2, 2, 1, 1, 3], [2, 2, 3, 0, 1, 1]],
 ];
-const STICK_PROTOTYPE = [[3, 0, 2, 2, 1, 3], [0, 0, 2, 2, 1, 1], [0, 0, 2, 2, 1, 1]];
+/** Fixed stick colours, bottom first: blue, red, green, with yellow tip corners. */
+const STICK_PATTERN = [[2, 2, 0, 0, 1, 1], [2, 2, 0, 0, 1, 1], [3, 2, 0, 0, 1, 3]];
 export const STICK = 127;
 
 /** Sword names (the game's item names). */
@@ -55,6 +56,10 @@ export class Sword {
 
   /** primary and secondary are 0-7; together they make the variation, primary * 8 + secondary. */
   constructor(readonly type: number, readonly primary = 0, readonly secondary = 0) {
+    if (type === STICK) {
+      this.shaft = STICK_PATTERN.map((row) => [...row]);
+      return;
+    }
     // Sword.createShaftMap: the variation picks an order of the four colours and whether the pattern is mirrored.
     let v = primary * 8 + secondary;
     const left = [1, 2, 3, 4];
@@ -65,7 +70,7 @@ export class Sword {
     slots[2] = take(v % 2); v = Math.trunc(v / 2);
     slots[3] = left[0] - 1;
     const mirrored = v % 2 === 1;
-    const proto = type === STICK ? STICK_PROTOTYPE : SHAFT_PROTOTYPES[type];
+    const proto = SHAFT_PROTOTYPES[type];
     const n = proto.length;
     this.shaft = [];
     for (let r = 0; r < n; r++) {
