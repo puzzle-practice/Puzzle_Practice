@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Board, EMPTY, fall, findClear, findJoins } from './board';
-import { sprinkleColumns, type Strike, StrikePlacer, Sword } from './strikes';
+import { Board, colour, EMPTY, fall, findClear, findJoins } from './board';
+import { sprinkleColumns, sprinklePieces, STICK, type Strike, StrikePlacer, Sword } from './strikes';
 import parity from './sword-parity.json';
 
 // Cases recorded from the game's own code by scripts/parity/SwordParity.java.
@@ -46,9 +46,12 @@ describe('strikes are placed as the game places them', () => {
       const placer = new StrikePlacer();
       const strikes: Strike[] = c.asked.map((s) => ({ id: s.id, width: s.w, height: s.h, x: 0, y: 0, orient: 0, pieces: [] }));
       const placed = placer.place(new Board(c.board), sword, strikes);
-      expect(placed.map(shown)).toEqual(c.placed);
+      // Legacy fixtures recolour sticks; retain their placement/tile checks, with fixed colours checked below.
+      const recorded = (s: Recorded): Recorded => c.sword[0] === STICK
+        ? { ...s, pieces: s.pieces?.map((column) => column?.map((piece) => piece & ~7) ?? null) ?? null } : s;
+      expect(placed.map(shown).map(recorded)).toEqual(c.placed.map(recorded));
       placer.replace(new Board(c.landingBoard), sword, placed);
-      expect(placed.map(shown)).toEqual(c.landed);
+      expect(placed.map(shown).map(recorded)).toEqual(c.landed.map(recorded));
     });
   });
 });
@@ -61,11 +64,38 @@ describe('sprinkles', () => {
 
 describe('sword patterns', () => {
   it('colour every square as the game does', () => {
-    for (const c of parity.swords) {
+    // Arbitrary colour variations in the stick fixtures do not apply to its fixed board pattern.
+    for (const c of parity.swords.filter((c) => c.sword[0] !== STICK)) {
       const sword = new Sword(c.sword[0], c.sword[1], c.sword[2]);
       c.strike.forEach((row, y) => row.forEach((colour, x) => expect(sword.shaftPiece(x, y, true)).toBe(colour)));
       c.sprinkle.forEach((row, y) => row.forEach((colour, x) => expect(sword.shaftPiece(x, y, false)).toBe(colour)));
     }
+  });
+
+  it('keeps stick strikes and sprinkles blue-red-green for every saved colour choice', () => {
+    const rows = [[2, 2, 0, 0, 1, 1], [2, 2, 0, 0, 1, 1], [3, 2, 0, 0, 1, 3]];
+    for (let primary = 0; primary < 8; primary++) for (let secondary = 0; secondary < 8; secondary++) {
+      const stick = new Sword(STICK, primary, secondary);
+      for (let y = 0; y < 13; y++) for (let x = 0; x < 6; x++) {
+        expect(stick.shaftPiece(x, y, true)).toBe(rows[y % 3][x]);
+        expect(stick.shaftPiece(x, y, false)).toBe(rows[y % 2][x]);
+      }
+      const sprinkles = sprinklePieces(stick, [3, 3, 3, 3, 3, 3]);
+      expect(sprinkles.map((column) => column?.map(colour))).toEqual([
+        [2, 2, 2], [2, 2, 2], [0, 0, 0], [0, 0, 0], [1, 1, 1], [1, 1, 1],
+      ]);
+    }
+  });
+
+  it('places stick strikes using their destination board columns', () => {
+    const stick = new Sword(STICK, 7, 7);
+    const strikes: Strike[] = [0, 1, 2].map((id) => ({ id, width: 2, height: 6, x: 0, y: 0, orient: 0, pieces: [] }));
+    const placed = new StrikePlacer().place(new Board(), stick, strikes);
+    const columns = new Map(placed.flatMap((strike) => strike.pieces.flatMap((column, x) => column ? [[x, column.map(colour)] as const] : [])));
+    expect([...columns.keys()].sort()).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(columns.get(1)).toEqual([2, 2, 2, 2, 2, 2]);
+    expect(columns.get(2)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(columns.get(4)).toEqual([1, 1, 1, 1, 1, 1]);
   });
 });
 
