@@ -79,7 +79,7 @@ My records sends them like this, after a `Data for the records:` line:
 
 ## One-pirate and other records: no crew size
 
-- Woodhallow: `Best dnav score in one DR, one pirate`, `Best forage score in one DR, one pirate`, `Most DCs in one forage`.
+- Woodhallow: `Best dnav score in one DR, one pirate`, `Best raw dnav score in one DR, one pirate`, `Best forage score in one DR, one pirate`, `Most DCs in one forage`.
 - Woodhallow Treasure Haul: `Most dire chests in one TH DR, one pirate`, `Best score in one TH DR, one pirate`. These have exactly one pirate and omit `crewSize`, even when that pirate sailed in a larger crew. The two individual records plus the 24 shipwide records make 26 TH slots per ocean.
 - Cursed Isles: `Most cursed chests in one entry, one pirate`, `Most cursed chests in one forage, one pirate`, `Most frays in one entry, one pirate`, `Best score in one duty report, one pirate`, `Best score in one entry, one pirate`, `Most points in one forage, one pirate` (one per forage, named in `notes`).
 - Vampire Lairs: `Most 🎁 in one entry, one pirate`, `Most frays in one entry`, `Most Immortal Chests in one DR, one pirate`, `Best carpentry score`, `Most carpentry holes`, `Most vampire proof`.
@@ -91,6 +91,8 @@ My records sends them like this, after a `Data for the records:` line:
 ```
 
 When a ship holds a tie for a one-pirate record, each holder gets their own record. A record that beats them replaces them all.
+
+The two dnav categories are ranked independently. `Best dnav score in one DR, one pirate` counts charted singles + 2 × doubles + 3 × triples; keep the single-double-triple breakdown in `notes` (for example, `1-0-11` scores 34). `Best raw dnav score in one DR, one pirate` keeps the reported raw points, with the same breakdown in `notes` when known. Raw points must be supplied or supported by a supplied calculation; the constellation counts alone do not determine them. Both categories omit `crewSize` and name one pirate.
 
 A new category can be added the same way: give it a clear name. If every record in it has a `crewSize`, Global records shows it as a column of the crew size table; otherwise it goes in "Other records".
 
