@@ -8,6 +8,7 @@ function chat(messages: string[]) {
 }
 
 describe('loot reports with abandoned chests', () => {
+  // Rendered sea/vessel.properties templates from Ice 20261211153607 and live 20261217034947.
   const voyages = [
     ['woodhallow', ['dire chests', 'lunar lockers', 'wolf boxes'], 16],
     ['cursedIsles', ['cursed chests', 'fetish jars', 'bone boxes'], 16],
@@ -15,12 +16,48 @@ describe('loot reports with abandoned chests', () => {
   ] as const;
 
   for (const [expedition, kinds, score] of voyages) {
+    it(`${expedition} reads the pre-December-13 separate full-booty reports`, () => {
+      const [run] = parseExpeditionLog(chat([
+        arrivals[expedition],
+        'Game over.  Winners: Aster, Birch.',
+        `Ye have taken aboard 4 ${kinds[2]}!`,
+        `Ye abandoned 9 ${kinds[2]} as the booty is full!`,
+        `Ye have taken aboard 3 ${kinds[1]}!`,
+        `Ye have taken aboard 2 ${kinds[0]}!`,
+        'The booty has been divided!',
+      ]));
+      expect(run).toMatchObject({ loot: [2, 3, 4], score });
+    });
+
+    it(`${expedition} reads December-17 singular and plural full-booty reports in largest-first order`, () => {
+      const [run] = parseExpeditionLog(chat([
+        arrivals[expedition],
+        'Game over.  Winners: Aster, Birch.',
+        `Ye have taken aboard 2 ${kinds[0]}! 7 were abandoned as the booty is full!`,
+        `Ye have taken aboard 3 ${kinds[1]}! 1 was abandoned as the booty is full!`,
+        `Ye have taken aboard 4 ${kinds[2]}!`,
+        'The booty has been divided!',
+      ]));
+      expect(run).toMatchObject({ loot: [2, 3, 4], score });
+    });
+
+    it(`${expedition} retains an all-abandoned voyage in the actual game format`, () => {
+      const runs = parseExpeditionLog(chat([
+        arrivals[expedition],
+        `Ye abandoned 5 ${kinds[0]} as the booty is full!`,
+        'The booty has been divided!',
+        `Ye have taken aboard 99 ${kinds[0]}!`,
+      ]));
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({ loot: [0, 0, 0], score: 0 });
+    });
+
     it(`${expedition} counts only the amounts taken aboard and recognises the voyage end`, () => {
       const runs = parseExpeditionLog(chat([
         arrivals[expedition],
         'Game over.  Winners: Aster, Birch.',
         `Ye have taken aboard 2 ${kinds[0]}! 7 were abandoned`,
-        `Ye have taken aboard 3 ${kinds[1]}! 1 were abandoned.`,
+        `Ye have taken aboard 3 ${kinds[1]}! 1 was abandoned as the booty is full!`,
         `Ye have taken aboard 4 ${kinds[2]}! 0 were abandoned`,
         'The booty has been divided!',
         `Ye have taken aboard 99 ${kinds[0]}! 7 were abandoned`,
@@ -48,6 +85,36 @@ describe('loot reports with abandoned chests', () => {
       'Ye have taken aboard m.werewolf_small_treasure(1)!',
     ]));
     expect(run).toMatchObject({ loot: [0, 2, 1], score: 5 });
+  });
+
+  it('reads a combined payout without counting the abandoned amount', () => {
+    const [run] = parseExpeditionLog(chat([
+      arrivals.vampireLairs,
+      'Ye have taken aboard 1 immortal chest, 2 nocturnal lockers, and 3 blood boxes! 7 were abandoned as the booty is full!',
+    ]));
+    expect(run).toMatchObject({ loot: [1, 2, 3], score: 6 });
+  });
+
+  it('Woodhallow replaces only explicitly reported tiers, including a zero total', () => {
+    const [run] = parseExpeditionLog(chat([
+      arrivals.woodhallow,
+      'Ye have taken aboard 4 dire chests!',
+      'Ye have taken aboard 3 lunar lockers!',
+      'Ye have taken aboard 0 dire chests! 1 was abandoned as the booty is full!',
+      'Ye abandoned 5 wolf boxes as the booty is full!',
+    ]));
+    expect(run).toMatchObject({ loot: [0, 3, 0], score: 6 });
+  });
+
+  it('does not mistake other voyages, chat or arbitrary full-booty suffixes for payout', () => {
+    for (const message of [
+      'Ye have taken aboard 4 cursed chests! 3 were abandoned as the booty is full!',
+      'Aster says, "Ye have taken aboard 4 dire chests! 3 were abandoned as the booty is full!"',
+      'Ye have taken aboard 4 dire chests! 3 were abandoned as the booty is full! private note',
+      'Ye abandoned 5 dire chests as the booty is full! private note',
+    ]) {
+      expect(parseExpeditionLog(chat([arrivals.woodhallow, message]))).toEqual([]);
+    }
   });
 
   it('Cursed Isles still sums batches and final salvage without subtracting abandoned chests', () => {
