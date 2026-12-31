@@ -1,10 +1,10 @@
 // A puzzle's past games on the panel's History tab: how many were played with the current
-// settings, and the most recent ones, newest first. The games come from Store.history / Store.addHistory.
+// settings, and either the most recent games or the highest scores. Games come from Store.history / Store.addHistory.
 // A game saved with a duty report (its `duty` field) has a button that shows the report again.
 import { decodeReport, showsDutyReport, type DutyReport } from './duty/report';
 import { recentAverages, sessionAverages } from './duty/desk';
 import type { Panel, RowAction } from './panel';
-import { removeGame, type GameRecord } from './storage';
+import { removeGame, Store, type GameRecord } from './storage';
 import { deleteReplay } from './data-backups';
 
 export interface HistoryColumn {
@@ -23,8 +23,14 @@ function reportOf(game: GameRecord | undefined): DutyReport | null {
   return reports.get(game)!;
 }
 
-/** How many recent games the table lists. */
+/** How many games the table lists in either view. */
 const SHOWN = 10;
+const HISTORY_VIEWS = [
+  { value: 'recent', label: '10 most recent' },
+  { value: 'highest', label: '10 highest scores' },
+] as const;
+type HistoryView = typeof HISTORY_VIEWS[number]['value'];
+const views = new WeakMap<Panel, { value: HistoryView }>();
 
 function when(at: number): string {
   const date = new Date(at);
@@ -48,12 +54,29 @@ export function historyGroup(
   replayAction?: { available: (game: GameRecord) => boolean; play: (game: GameRecord) => void },
   showReports = true,
 ): void {
+  const preferences = new Store('global');
+  let selection = views.get(panel);
+  if (!selection) {
+    selection = { value: preferences.get<string>('historyView', 'recent') === 'highest' ? 'highest' : 'recent' };
+    views.set(panel, selection);
+  }
+  const selected = selection;
   const hidden = () => games() === null;
-  const shownGames = () => (games() ?? []).slice(-SHOWN).reverse();
+  const view = () => selected.value;
+  const shownGames = () => {
+    const all = games() ?? [];
+    return view() === 'highest'
+      ? [...all].sort((a, b) => b.score - a.score || b.at - a.at).slice(0, SHOWN)
+      : all.slice(-SHOWN).reverse();
+  };
   // Every puzzle's past games go in the History card (the title is kept for older callers).
   void title;
   panel
     .historySection('games', { hidden })
+    .select('Show', HISTORY_VIEWS, view, (value) => {
+      selected.value = value;
+      preferences.set('historyView', value);
+    }, { keepsSession: true })
     .note(() => {
       const n = games()?.length ?? 0;
       return n ? `${n} game${n === 1 ? '' : 's'} with these settings` : 'No games yet with these settings';
