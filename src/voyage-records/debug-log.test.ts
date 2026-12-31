@@ -201,6 +201,28 @@ it('marks missing dates and crew as unknown without exposing unrecognised header
   expect(exported).not.toMatch(/private@example.com|# secret/);
 });
 
+describe('abandoned-chest loot evidence', () => {
+  const reports = [
+    ['woodhallow', 'Ye have taken aboard 2 dire chests! 7 were abandoned'],
+    ['woodhallow', 'Ye have taken aboard m.werewolf_large_treasure(2)! 7 were abandoned.'],
+    ['cursedIsles', 'Ye have taken aboard 2 cursed chests! 7 were abandoned.'],
+    ['vampireLairs', 'Ye have taken aboard 2 immortal chests! 7 were abandoned'],
+    ['vampireLairs', 'Ye have taken aboard 1 immortal chest and 2 blood boxes! 7 were abandoned.'],
+  ] as const;
+  for (const [voyage, message] of reports) {
+    it(`retains ${message} for ${voyage} and excludes chat and arbitrary suffixes`, () => {
+      const filtered = debugLog(log([
+        message,
+        `Jice says, "${message}"`,
+        `${message} private bank details`,
+        message.replace(/7 were abandoned\.?$/, 'private bank details'),
+      ]), voyage);
+      expect(filtered).toContain(message);
+      expect(filtered).not.toMatch(/Jice says|private bank details/);
+    });
+  }
+});
+
 describe('additional voyage evidence from the game message bundles', () => {
   const retained: [ExpeditionId, string[]][] = [
     ['woodhallow', [

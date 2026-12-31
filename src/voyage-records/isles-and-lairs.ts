@@ -1,7 +1,8 @@
 import { alphabetize, elapsedMs, elimination, leftVessel, pirateName, winners, type ChatEvent, type ExpeditionId, type Fray, type RunDetails, type RunResult } from './chat';
 
-const islandLoot = /^Ye have taken aboard (\d+) (cursed chests?|fetish jars?|bone box(?:es)?)!$/i;
-const lairLoot = /^Ye have taken aboard (\d+) (immortal chests?|nocturnal lockers?|blood box(?:es)?)!$/i;
+// The aboard counts already exclude any chests reported as abandoned.
+const islandLoot = /^Ye have taken aboard (\d+) (cursed chests?|fetish jars?|bone box(?:es)?)!(?: \d+ were abandoned\.?)?$/i;
+const lairLoot = /^Ye have taken aboard (\d+) (immortal chests?|nocturnal lockers?|blood box(?:es)?)!(?: \d+ were abandoned\.?)?$/i;
 const tierIndex: Record<string, number> = { cursed: 0, fetish: 1, bone: 2, immortal: 0, nocturnal: 1, blood: 2 };
 const returned = /^Ye (?:abandoned the (?:island|gauntlet|sanctum)|return(?:ed)? to (?:yer|the) (?:ship|vessel))\b/i;
 const rustling = "Ye hear the sound of rustling in coffins.";

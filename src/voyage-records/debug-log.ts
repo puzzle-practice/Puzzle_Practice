@@ -35,15 +35,17 @@ const chestKinds: Record<ExpeditionId, string> = {
 };
 const chestReports = Object.fromEntries(Object.entries(chestKinds).map(([voyage, kinds]) => {
   const chest = `\\d+ (?:${kinds})`;
-  const action = voyage === 'cursedIsles' ? '(?:Ye have taken aboard|The islanders reclaimed)' : 'Ye have taken aboard';
-  return [voyage, new RegExp(`^${action} ${chest}(?:(?:, and |, | and )${chest})*!$`, 'i')];
+  const haul = `${chest}(?:(?:, and |, | and )${chest})*`;
+  const aboard = `Ye have taken aboard ${haul}!(?: \\d+ were abandoned\\.?)?`;
+  const report = voyage === 'cursedIsles' ? `(?:${aboard}|The islanders reclaimed ${haul}!)` : aboard;
+  return [voyage, new RegExp(`^${report}$`, 'i')];
 })) as Record<ExpeditionId, RegExp>;
 const woodhallow = [
   /^(?:Beware! More )?(?:wolf-kin|wolven) approach!$/i,
   /^Get ready!$/,
   /^We've reached their lair! Almost done!$/,
   /^\d+ o' \d+ still standin'! (?:To yer stations!|Plunder the lair!)$/,
-  /^Ye have taken aboard (?:\d+ (?:dire chests?|lunar lockers?|wolf boxes|wolf box)|m\.werewolf_(?:small|medium|large)_treasure\(\d+\))!$/i,
+  /^Ye have taken aboard (?:\d+ (?:dire chests?|lunar lockers?|wolf boxes|wolf box)|m\.werewolf_(?:small|medium|large)_treasure\(\d+\))!(?: \d+ were abandoned\.?)?$/i,
   /^The pack has overrun the crew! Ye flee back to the ship\.$/,
   /^The lair be plundered! The night be yers!$/,
   /^The wolven gather! \d+ seconds!$/,

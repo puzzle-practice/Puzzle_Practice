@@ -7,6 +7,63 @@ function chat(messages: string[]) {
     `[20:00:${String(index).padStart(2, "0")}] ${message}`)].join("\n");
 }
 
+describe('loot reports with abandoned chests', () => {
+  const voyages = [
+    ['woodhallow', ['dire chests', 'lunar lockers', 'wolf boxes'], 16],
+    ['cursedIsles', ['cursed chests', 'fetish jars', 'bone boxes'], 16],
+    ['vampireLairs', ['immortal chests', 'nocturnal lockers', 'blood boxes'], 9],
+  ] as const;
+
+  for (const [expedition, kinds, score] of voyages) {
+    it(`${expedition} counts only the amounts taken aboard and recognises the voyage end`, () => {
+      const runs = parseExpeditionLog(chat([
+        arrivals[expedition],
+        'Game over.  Winners: Aster, Birch.',
+        `Ye have taken aboard 2 ${kinds[0]}! 7 were abandoned`,
+        `Ye have taken aboard 3 ${kinds[1]}! 1 were abandoned.`,
+        `Ye have taken aboard 4 ${kinds[2]}! 0 were abandoned`,
+        'The booty has been divided!',
+        `Ye have taken aboard 99 ${kinds[0]}! 7 were abandoned`,
+      ]));
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({ loot: [2, 3, 4], score, crewSize: 2, fraysWon: 1 });
+    });
+
+    it(`${expedition} retains a voyage when every chest was abandoned`, () => {
+      const runs = parseExpeditionLog(chat([
+        arrivals[expedition],
+        `Ye have taken aboard 0 ${kinds[0]}! 5 were abandoned`,
+        'The booty has been divided!',
+      ]));
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({ loot: [0, 0, 0], score: 0 });
+    });
+  }
+
+  it('keeps the raw Woodhallow treasure format and zero aboard counts', () => {
+    const [run] = parseExpeditionLog(chat([
+      arrivals.woodhallow,
+      'Ye have taken aboard m.werewolf_large_treasure(0)! 5 were abandoned',
+      'Ye have taken aboard m.werewolf_medium_treasure(2)! 3 were abandoned.',
+      'Ye have taken aboard m.werewolf_small_treasure(1)!',
+    ]));
+    expect(run).toMatchObject({ loot: [0, 2, 1], score: 5 });
+  });
+
+  it('Cursed Isles still sums batches and final salvage without subtracting abandoned chests', () => {
+    const [run] = parseExpeditionLog(chat([
+      arrivals.cursedIsles,
+      'Game over.  Winners: Aster, Birch.',
+      'Ye have taken aboard 4 cursed chests! 2 were abandoned',
+      'Ye have taken aboard 2 cursed chests!',
+      'The islanders reclaimed 5 cursed chests!',
+      'Ye have taken aboard 1 cursed chest! 3 were abandoned.',
+      'The booty has been divided!',
+    ]));
+    expect(run).toMatchObject({ loot: [7, 0, 0], score: 21, result: 'Lost' });
+  });
+});
+
 it("Woodhallow marks an early defeat as the den result", () => {
   const [run] = parseExpeditionLog(chat([
     arrivals.woodhallow,
