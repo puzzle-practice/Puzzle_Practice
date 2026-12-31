@@ -94,6 +94,8 @@ When a ship holds a tie for a one-pirate record, each holder gets their own reco
 
 The two dnav categories are ranked independently. `Best dnav score in one DR, one pirate` counts charted singles + 2 × doubles + 3 × triples; keep the single-double-triple breakdown in `notes` (for example, `1-0-11` scores 34). `Best raw dnav score in one DR, one pirate` keeps the reported raw points, with the same breakdown in `notes` when known. Raw points must be supplied or supported by a supplied calculation; the constellation counts alone do not determine them. Both categories omit `crewSize` and name one pirate.
 
+When both dnav records identify the same pirate, date and breakdown, Global records combines them into one row with the raw points as subtext beneath the chart score. The page counts the pair once. The stored records and JSON feed retain both categories; records from different reports stay separate.
+
 A new category can be added the same way: give it a clear name. If every record in it has a `crewSize`, Global records shows it as a column of the crew size table; otherwise it goes in "Other records".
 
 ## Adding records

@@ -36,6 +36,28 @@ export interface SheetRecord {
 
 export type SheetSource = RecordSource;
 
+export interface DisplayRecord extends SheetRecord {
+  /** Raw points from the same navigator's duty report, shown beneath the chart score. */
+  rawDnav?: SheetRecord;
+}
+
+/** Combine the two dnav records only when they describe the same pirate's report. */
+export function combineDnavRecords(records: SheetRecord[]): DisplayRecord[] {
+  const chartCategory = 'Best dnav score in one DR, one pirate';
+  const rawCategory = 'Best raw dnav score in one DR, one pirate';
+  const sameReport = (chart: SheetRecord, raw: SheetRecord) =>
+    chart.voyage === raw.voyage && chart.ocean === raw.ocean && chart.crewSize === raw.crewSize &&
+    !!chart.date && chart.date === raw.date && chart.notes === raw.notes &&
+    chart.pirates?.length === 1 && raw.pirates?.length === 1 && chart.pirates[0] === raw.pirates[0];
+  const combined = records.map((record): DisplayRecord => {
+    if (record.category !== chartCategory) return record;
+    const rawDnav = records.find((raw) => raw.category === rawCategory && sameReport(record, raw));
+    return rawDnav ? { ...record, rawDnav } : record;
+  });
+  const paired = new Set(combined.flatMap((record) => record.rawDnav ? [record.rawDnav] : []));
+  return combined.filter((record) => !paired.has(record));
+}
+
 type Shots = { screenshot?: string; screenshotUrl?: string; more?: string[] };
 
 /** The records of every other category, in the order records.json lists them. */
