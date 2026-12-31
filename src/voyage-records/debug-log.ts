@@ -2,6 +2,7 @@ import { arrivals, chatEvents, pirateName, winners, type ExpeditionId } from './
 import type { Run } from './records';
 import { isExcludedRun } from './known-records';
 import { BARON_CHALLENGE, BARON_END, baronMessage } from './baron-rates';
+import { isDisplacedLoot, isReclaimedLoot, parseLootReport } from './loot';
 
 /** A positive list: unknown messages are never included in a shared debug log. */
 export const DEBUG_LOG_INCLUDES = [
@@ -11,7 +12,7 @@ export const DEBUG_LOG_INCLUDES = [
   'Station-period warnings, such as rustling in coffins',
   'Wave timers, transformation counts, crew recalls and individual abandonments',
   'Cursed Isles forage/wave transitions and thrall gains or losses',
-  'Chests taken aboard or reclaimed',
+  'Chests taken aboard, abandoned, reclaimed or tossed overboard',
   'Victory, defeat, retreat and return events',
   'Departure and booty-division markers, with vessel names removed',
 ];
@@ -28,22 +29,11 @@ const genericCombat = new Set([
   'Ye be knocked out!', 'Ye be the victor!', 'Ye be defeated!',
   'Yer team is victorious!', 'Yer team is defeated!',
 ]);
-const chestKinds: Record<ExpeditionId, string> = {
-  woodhallow: 'dire chests?|lunar lockers?|wolf boxes|wolf box',
-  cursedIsles: 'cursed chests?|fetish jars?|bone box(?:es)?',
-  vampireLairs: 'immortal chests?|nocturnal lockers?|blood box(?:es)?',
-};
-const chestReports = Object.fromEntries(Object.entries(chestKinds).map(([voyage, kinds]) => {
-  const chest = `\\d+ (?:${kinds})`;
-  const action = voyage === 'cursedIsles' ? '(?:Ye have taken aboard|The islanders reclaimed)' : 'Ye have taken aboard';
-  return [voyage, new RegExp(`^${action} ${chest}(?:(?:, and |, | and )${chest})*!$`, 'i')];
-})) as Record<ExpeditionId, RegExp>;
 const woodhallow = [
   /^(?:Beware! More )?(?:wolf-kin|wolven) approach!$/i,
   /^Get ready!$/,
   /^We've reached their lair! Almost done!$/,
   /^\d+ o' \d+ still standin'! (?:To yer stations!|Plunder the lair!)$/,
-  /^Ye have taken aboard (?:\d+ (?:dire chests?|lunar lockers?|wolf boxes|wolf box)|m\.werewolf_(?:small|medium|large)_treasure\(\d+\))!$/i,
   /^The pack has overrun the crew! Ye flee back to the ship\.$/,
   /^The lair be plundered! The night be yers!$/,
   /^The wolven gather! \d+ seconds!$/,
@@ -57,8 +47,6 @@ const woodhallow = [
   /^Trot back to yer vessel to lick yer wounds n' count yer wolfish winnings\.$/,
 ];
 const isles = [
-  /^Ye have taken aboard \d+ (?:cursed chests?|fetish jars?|bone box(?:es)?)!$/i,
-  /^The islanders reclaimed \d+ (?:cursed chests?|fetish jars?|bone box(?:es)?)!$/i,
   /^With the islanders subdued, ye may forage their riches till they return\.$/,
   /^A larger group of islanders approaches, intent on driving ye back to the sea\. Ye stop yer foraging to decide between making yer escape and preparing for the onslaught\.$/,
   /^The boarders from the raft disembark as well and prepare to join their brethren in defending the island!$/,
@@ -67,7 +55,6 @@ const isles = [
   /^Look lively! The cultists are regrouping for another attack!$/,
 ];
 const lairs = [
-  /^Ye have taken aboard \d+ (?:immortal chests?|nocturnal lockers?|blood box(?:es)?)!$/i,
   /^Ye hear the sound of rustling in coffins\.$/,
   /^Time to rejoin the ship \(mostly\) unscathed\.$/,
 ];
@@ -75,7 +62,8 @@ const lairs = [
 function allowedMessage(message: string, voyage: ExpeditionId): string | null {
   if (message === arrivals[voyage] || winnerNames.test(message) || eliminated.test(message)) return message;
   if (combatStarted.test(message) || knockedOut.test(message) || genericCombat.has(message)) return message;
-  if (chestReports[voyage].test(message)) return message;
+  if (parseLootReport(message, voyage) || isDisplacedLoot(message, voyage)) return message;
+  if (voyage === 'cursedIsles' && isReclaimedLoot(message)) return message;
   if (/^[\w'-]+ ordered everyone back (?:to|aboard) the ship!$/.test(message)) return message;
   if (message === 'The booty has been divided!' || message === 'Ye have left the vessel.') return message;
   // Preserve parser boundaries without exporting a vessel name or an arbitrary message suffix.
@@ -188,7 +176,7 @@ export function debugExport(run: Run): string {
   if (resultUnknownWithRetreat(run, events.map((event) => event.message))) notes.push('A retreat/abandonment message is present, but the parsed result is unknown.');
   if (run.fraysWon > observedWins) notes.push(`${run.fraysWon - observedWins} fray win(s) inferred across log gaps or station warnings.`);
   if (expectedScore !== run.score) notes.push(`Score does not match the loot formula (expected ${expectedScore}).`);
-  if (events.some((event) => chestReports[run.expedition].test(event.message) && /, | and /.test(event.message))) notes.push('A combined chest report is present; review whether the current parser counted every chest type.');
+  if (events.some((event) => isDisplacedLoot(event.message, run.expedition))) notes.push('Chests were tossed overboard; loot totals count chests taken aboard, not final booty contents.');
   const result = run.result !== null && ['Won', 'Lost', 'Retreated', 'Returned'].includes(run.result) ? run.result : 'Unknown';
   const lines = [
     'Voyage debug export v1',

@@ -1,8 +1,6 @@
 import { alphabetize, elapsedMs, elimination, leftVessel, pirateName, winners, type ChatEvent, type ExpeditionId, type Fray, type RunDetails, type RunResult } from './chat';
+import { parseLootReport } from './loot';
 
-const islandLoot = /^Ye have taken aboard (\d+) (cursed chests?|fetish jars?|bone box(?:es)?)!$/i;
-const lairLoot = /^Ye have taken aboard (\d+) (immortal chests?|nocturnal lockers?|blood box(?:es)?)!$/i;
-const tierIndex: Record<string, number> = { cursed: 0, fetish: 1, bone: 2, immortal: 0, nocturnal: 1, blood: 2 };
 const returned = /^Ye (?:abandoned the (?:island|gauntlet|sanctum)|return(?:ed)? to (?:yer|the) (?:ship|vessel))\b/i;
 const rustling = "Ye hear the sound of rustling in coffins.";
 /**
@@ -15,7 +13,6 @@ const anyElimination = / is eliminated!$/;
 
 export function parseIslesOrLair(events: Iterable<ChatEvent>, expedition: ExpeditionId, onEvent?: (event: ChatEvent) => void): RunDetails | null {
   const isLair = expedition === "vampireLairs";
-  const lootPattern = isLair ? lairLoot : islandLoot;
   const loot: RunDetails['loot'] = [0, 0, 0];
   // Participants stay null until the end when a fray's crew had to be inferred.
   const frays: (Fray & { participants: string[] | null })[] = [];
@@ -63,9 +60,9 @@ export function parseIslesOrLair(events: Iterable<ChatEvent>, expedition: Expedi
       break;
     }
     onEvent?.(event);
-    const chest = lootPattern.exec(message);
+    const chest = parseLootReport(message, expedition);
     if (chest) {
-      loot[tierIndex[chest[2].split(" ")[0].toLowerCase()]] += Number(chest[1]);
+      for (const tier of chest.tiers) loot[tier] += chest.loot[tier];
       lootReported = true;
       if (isLair) {
         result ??= "Returned";

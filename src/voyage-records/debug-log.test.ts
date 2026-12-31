@@ -201,6 +201,37 @@ it('marks missing dates and crew as unknown without exposing unrecognised header
   expect(exported).not.toMatch(/private@example.com|# secret/);
 });
 
+describe('abandoned-chest loot evidence', () => {
+  const reports = [
+    ['woodhallow', 'Ye have taken aboard 2 dire chests! 7 were abandoned as the booty is full!'],
+    ['woodhallow', 'Ye have taken aboard 1 dire chest! 1 was abandoned as the booty is full!'],
+    ['woodhallow', 'Ye abandoned 7 dire chests as the booty is full!'],
+    ['cursedIsles', 'Ye abandoned 7 cursed chests as the booty is full!'],
+    ['vampireLairs', 'Ye abandoned 7 immortal chests as the booty is full!'],
+    ['woodhallow', '2 wolf boxes tossed overboard to make room!'],
+    ['cursedIsles', '2 bone boxes and 1 fetish jar tossed overboard to make room!'],
+    ['vampireLairs', '2 blood boxes tossed overboard to make room for 1 immortal chest!'],
+    ['woodhallow', '2 wolf boxes and 1 lunar locker tossed overboard to make room for 1 dire chest!'],
+    ['woodhallow', 'Ye have taken aboard 2 dire chests! 7 were abandoned'],
+    ['woodhallow', 'Ye have taken aboard m.werewolf_large_treasure(2)! 7 were abandoned.'],
+    ['cursedIsles', 'Ye have taken aboard 2 cursed chests! 7 were abandoned.'],
+    ['vampireLairs', 'Ye have taken aboard 2 immortal chests! 7 were abandoned'],
+    ['vampireLairs', 'Ye have taken aboard 1 immortal chest and 2 blood boxes! 7 were abandoned.'],
+  ] as const;
+  for (const [voyage, message] of reports) {
+    it(`retains ${message} for ${voyage} and excludes chat and arbitrary suffixes`, () => {
+      const filtered = debugLog(log([
+        message,
+        `Jice says, "${message}"`,
+        `${message} private bank details`,
+        message.replace(/7 were abandoned\.?$/, 'private bank details'),
+      ]), voyage);
+      expect(filtered).toContain(message);
+      expect(filtered).not.toMatch(/Jice says|private bank details/);
+    });
+  }
+});
+
 describe('additional voyage evidence from the game message bundles', () => {
   const retained: [ExpeditionId, string[]][] = [
     ['woodhallow', [
@@ -252,12 +283,32 @@ describe('additional voyage evidence from the game message bundles', () => {
     expect(debugExport(run)).toContain('# Combat-start team sizes (sides as logged): 2 vs 4');
   });
 
-  it('keeps combined chest losses intact and flags combined haul reports for review', () => {
+  it('keeps combined chest losses intact and counts combined haul reports', () => {
     const text = log([arrivals.cursedIsles, 'Game over.  Winners: Aster, Birch.', 'Ye have taken aboard 3 cursed chests and 2 fetish jars!', 'The islanders reclaimed 2 cursed chests and 1 fetish jar!', 'The booty has been divided!']);
     const [run] = parseExpeditionLog(text);
     const exported = debugExport(run);
     expect(exported).toContain('The islanders reclaimed 2 cursed chests and 1 fetish jar!');
-    expect(exported).toContain('A combined chest report is present');
+    expect(run.loot).toEqual([3, 2, 0]);
+    expect(exported).not.toContain('A combined chest report is present');
     expect(debugLog(log(['The islanders reclaimed 2 cursed chests and private bank details!']), 'cursedIsles')).not.toContain('private');
+  });
+
+  it('keeps full-booty evidence when reconstructing a voyage from its debug export', () => {
+    const text = log([
+      arrivals.vampireLairs,
+      'Game over.  Winners: Aster, Birch.',
+      '2 blood boxes tossed overboard to make room!',
+      'Ye have taken aboard 2 immortal chests! 7 were abandoned as the booty is full!',
+      'Ye have taken aboard 1 nocturnal locker! 1 was abandoned as the booty is full!',
+      'Ye abandoned 5 blood boxes as the booty is full!',
+      'The booty has been divided!',
+    ]);
+    const [run] = parseExpeditionLog(text);
+    const exported = debugExport(run);
+    expect(run).toMatchObject({ loot: [2, 1, 0], score: 3 });
+    expect(exported).toContain('tossed overboard to make room!');
+    expect(exported).toContain('loot totals count chests taken aboard');
+    const { source: _source, ...details } = run;
+    expect(parseExpeditionLog(exported)[0]).toMatchObject(details);
   });
 });

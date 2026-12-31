@@ -1,5 +1,6 @@
 import { alphabetize, elapsedMs, elimination, leftVessel, pirateName, winners, type ChatEvent, type RunDetails, type RunResult } from './chat';
 import { BARON_CHALLENGE, BARON_END, baronMessage, parseBaronBouts } from './baron-rates';
+import { parseLootReport } from './loot';
 
 interface Round {
   won: boolean | null;
@@ -18,8 +19,6 @@ const readyCountdownMs = 5_000;
 /** In a lost fray, pirates who fall this soon after it begins count toward death rates. */
 const earlyDeathMs = 2 * 60_000;
 const survivors = /^(\d+) o' (\d+) still standin'! (?:To yer stations!|Plunder the lair!)$/;
-const aboard = /^Ye have taken aboard (?:(\d+) (dire chests?|lunar lockers?|wolf boxes|wolf box)|m\.werewolf_(small|medium|large)_treasure\((\d+)\))!$/i;
-const tierIndex: Record<string, number> = { dire: 0, large: 0, lunar: 1, medium: 1, wolf: 2, small: 2 };
 
 export function parseWoodhallow(events: Iterable<ChatEvent>, onEvent?: (event: ChatEvent) => void): RunDetails | null {
   const rounds = Array<Round | null>(6).fill(null);
@@ -50,10 +49,10 @@ export function parseWoodhallow(events: Iterable<ChatEvent>, onEvent?: (event: C
       ended = true;
       terminalAt ??= at;
     }
-    const chest = aboard.exec(message);
+    const chest = parseLootReport(message, 'woodhallow');
     if (chest) {
-      const kind = (chest[2]?.split(" ")[0] ?? chest[3]).toLowerCase();
-      loot[tierIndex[kind]] = Number(chest[1] ?? chest[4]);
+      // Each Woodhallow tier report is its final total, rather than an additional batch.
+      for (const tier of chest.tiers) loot[tier] = chest.loot[tier];
       ended = true;
       terminalAt ??= at;
       continue;
