@@ -5,7 +5,7 @@
 import { CHEST_ICONS, FAMILIARS, VOYAGE_ITEMS, chestIcon, itemImage, tile } from './page';
 import { byName, expeditions, type ExpeditionId } from './records';
 import { knownRecords } from './known-records';
-import { crewSizeRows, oceansFor, otherCategories, sheetFetched, sheetRecords, sheetSources, type SheetRecord } from './shipwide';
+import { combineDnavRecords, crewSizeRows, oceansFor, otherCategories, sheetFetched, sheetRecords, sheetSources, type DisplayRecord, type SheetRecord } from './shipwide';
 import { recordsSwitch } from './switch';
 
 const VOYAGES = Object.keys(expeditions) as ExpeditionId[];
@@ -16,6 +16,7 @@ const shortDateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', yea
 const NAMES_SHOWN = 12;
 /** Crews bigger than this are tucked behind a Show button in the crew-size table, and left out of the headline tiles. */
 const BIG_CREW = 12;
+const displayRecords = combineDnavRecords(sheetRecords);
 
 const state = { voyage: 'woodhallow' as ExpeditionId, ocean: null as string | null };
 let renderPage = () => {};
@@ -324,12 +325,12 @@ function crewTable(voyage: ExpeditionId, columns: Column[]): HTMLElement {
 }
 
 /** Records not kept by crew size, one row each; holders who tie share the row. */
-function otherTable(voyage: ExpeditionId, categories: [string, SheetRecord[]][]): HTMLElement | null {
+function otherTable(voyage: ExpeditionId, categories: [string, DisplayRecord[]][]): HTMLElement | null {
   const rows: HTMLElement[] = [];
   for (const [category, records] of categories) {
-    const groups = new Map<string, SheetRecord[]>();
+    const groups = new Map<string, DisplayRecord[]>();
     for (const record of records) {
-      const key = `${record.value}|${record.notes ?? ''}`;
+      const key = `${record.value}|${record.notes ?? ''}|${record.rawDnav?.value ?? ''}`;
       groups.set(key, [...(groups.get(key) ?? []), record]);
     }
     const label = category.replace(/, one pirate$/, '');
@@ -340,10 +341,10 @@ function otherTable(voyage: ExpeditionId, categories: [string, SheetRecord[]][])
         'tr',
         '',
         el('td', 'rp-record', headingNode(label, voyage)),
-        el('td', 'rp-value', el('strong', '', first.value || '—'), tied.length > 1 ? el('span', 'vr-record-badge rp-tie', `${tied.length}-way tie`) : null),
+        el('td', 'rp-value', el('strong', '', first.value || '—'), first.rawDnav ? el('small', '', `${count.format(Number(first.rawDnav.value))} raw`) : null, tied.length > 1 ? el('span', 'vr-record-badge rp-tie', `${tied.length}-way tie`) : null),
         el('td', 'rp-pirates', names(pirates, tied.length === 1 ? first.pirateScores : [], first.everyone), first.notes ? el('small', 'rp-notes', first.notes) : null),
         el('td', 'rp-date', formatDate(first.date)),
-        el('td', 'rp-shot', proof(tied.map((record) => toCell(category, record)))),
+        el('td', 'rp-shot', proof(tied.flatMap((record) => [toCell(category, record), ...(record.rawDnav ? [toCell(record.rawDnav.category, record.rawDnav)] : [])]))),
       ));
     }
   }
@@ -386,7 +387,7 @@ function forageGrid(records: SheetRecord[]): HTMLElement {
 }
 
 function recordCount(voyage: ExpeditionId): number {
-  return knownRecords.filter((record) => record.voyage === voyage).length + sheetRecords.filter((record) => record.voyage === voyage).length;
+  return knownRecords.filter((record) => record.voyage === voyage).length + displayRecords.filter((record) => record.voyage === voyage).length;
 }
 
 function voyageTabs(): HTMLElement {
@@ -424,7 +425,7 @@ function summaryTiles(voyage: ExpeditionId, ocean: string): HTMLElement {
   const chests = best('chests');
   const score = best('score');
   const holders = new Map<string, number>();
-  const sheet = sheetRecords.filter((record) => record.voyage === voyage && record.ocean === ocean);
+  const sheet = displayRecords.filter((record) => record.voyage === voyage && record.ocean === ocean);
   for (const record of [...rows.flatMap((row) => [row.score, row.chests]), ...sheet]) {
     for (const pirate of new Set(record?.pirates ?? [])) holders.set(pirate, (holders.get(pirate) ?? 0) + 1);
   }
@@ -477,7 +478,7 @@ export function showShipwideRecords(app: HTMLElement): void {
     if (ocean) {
       const columns = crewColumns(state.voyage, ocean);
       if (columns.length) sections.push(crewTable(state.voyage, columns));
-      const rest = [...otherCategories(state.voyage, ocean)].filter(([, records]) => records.some((record) => record.crewSize === undefined));
+      const rest = [...otherCategories(state.voyage, ocean, displayRecords)].filter(([, records]) => records.some((record) => record.crewSize === undefined));
       sections.push(otherTable(state.voyage, rest.filter(([category]) => category !== POINTS_PER_FORAGE)));
       const forages = rest.find(([category]) => category === POINTS_PER_FORAGE);
       if (forages) sections.push(forageGrid(forages[1]));

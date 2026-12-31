@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { crewSizeRows, otherCategories, screenshotsFor, sheetRecords, type SheetRecord } from './shipwide';
+import { combineDnavRecords, crewSizeRows, otherCategories, screenshotsFor, sheetRecords, type SheetRecord } from './shipwide';
 import { knownRecords } from './known-records';
 
 // Exercise the table builders with fixed records, independent of future submissions.
@@ -16,6 +16,30 @@ vi.mock('./global-records', async (original) => ({
 }));
 
 describe('shipwide records', () => {
+  const chart: SheetRecord = {
+    voyage: 'woodhallow', ocean: 'emerald', category: 'Best dnav score in one DR, one pirate',
+    value: '34', date: '2026-12-28', pirates: ['Dnavvs'], notes: '1-0-11', screenshot: 'chart.png',
+  };
+  const raw: SheetRecord = { ...chart, category: 'Best raw dnav score in one DR, one pirate', value: '5432', screenshot: 'raw.png' };
+
+  it('combines matching dnav records for display while retaining both scores and evidence', () => {
+    const records = [raw, chart];
+    expect(combineDnavRecords(records)).toEqual([{ ...chart, rawDnav: raw }]);
+    expect(records).toEqual([raw, chart]);
+    expect(chart).not.toHaveProperty('rawDnav');
+  });
+
+  it('keeps raw dnav records separate when their report or holder differs or is unknown', () => {
+    for (const change of [
+      { voyage: 'cursedIsles' as const }, { ocean: 'meridian' }, { crewSize: 2 },
+      { date: '2026-12-29' }, { date: undefined }, { pirates: ['Aster'] },
+      { pirates: undefined }, { notes: '0-2-10' },
+    ]) {
+      const other = { ...raw, ...change };
+      expect(combineDnavRecords([chart, other])).toEqual([chart, other]);
+    }
+  });
+
   it('keeps every category but the den records apart, with values as text', () => {
     expect(sheetRecords.length).toBeGreaterThan(0);
     expect(sheetRecords.every((record) => typeof record.value === 'string')).toBe(true);
