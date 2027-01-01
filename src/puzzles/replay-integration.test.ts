@@ -2669,11 +2669,14 @@ describe('Navigation input during a move', () => {
     instance.dispose?.();
   });
 
-  it('4.6 accepts any chart of a triple or better and keeps the charged board', async () => {
+  it.each([1, 19])('4.6 accepts any chart of a triple or better and keeps the charged board (seed %i)', async seed => {
+    const seeds = await import('../core/seeds');
+    // Seed 19 used to deal a legitimately blocked next constellation during the donkey example.
+    vi.spyOn(seeds, 'freshSeed').mockReturnValue(seed);
     const triples = await import('./dennav-tutorial/after-triple');
     const { hasInnerWilds } = await import('./dennav-tutorial/cascade-single');
     const { LESSONS } = await import('./dennav-tutorial/lessons');
-    const { act, gameAt, outcome, positionOf } = await import('./dennav-tutorial/engine');
+    const { act, gameAt, outcome, positionOf, INNER, MIDDLE, TOP } = await import('./dennav-tutorial/engine');
     const createGame = vi.spyOn(triples, 'afterTripleGame');
     const store = new Store('dennav-tutorial');
     store.set('lesson', 'vertical-triple'); store.set('mode', 'aftertriple');
@@ -2703,6 +2706,14 @@ describe('Navigation input during a move', () => {
         const cell = result.after.cells.findIndex((c, cell) => cell >= 8 && c === -1);
         expect(cell).toBeGreaterThanOrEqual(8);
         vi.spyOn(game.board, 'nextConstellation').mockReturnValueOnce([{ ring: Math.floor(cell / 8), octant: cell % 8, colour: 0, wild: true }]);
+      } else {
+        // Leave columns 4–7 free so the next constellation can support another triple.
+        // Keep its top target unmatched so it cannot chart immediately as a single.
+        vi.spyOn(game.board, 'nextConstellation').mockReturnValueOnce([
+          ...[0, 1, 2].map(octant => ({ ring: INNER, octant, colour: 0, wild: false })),
+          ...[0, 1].map(octant => ({ ring: MIDDLE, octant, colour: 0, wild: false })),
+          { ring: TOP, octant: 0, colour: (result.after.cells[TOP * 8] + 1) % 5, wild: false },
+        ]);
       }
       const action = example.action;
       if (action.kind !== 'rotate') throw new Error('Expected a turn');
@@ -2710,6 +2721,7 @@ describe('Navigation input during a move', () => {
       now += 10; instance.frame([key(action.clockwise ? 'arrowright' : 'arrowleft')]);
       for (let frame = 0; frame < 200; frame++) { now += 50; instance.frame([]); }
       expect(createGame).toHaveBeenCalledTimes(unsuitableNext ? 2 : 1);
+      expect(triples.canBuildNextTriple(game.targets)).toBe(!unsuitableNext);
       expect(hasInnerWilds(positionOf(game))).toBe(true);
       expect(store.get<import('./dennav-tutorial/practice-stats').ModeStats>('practiceStats:aftertriple:vertical-triple', { current: null, history: [] }).current)
         .toMatchObject({ attempts: i + 1, passes: i + 1, fails: 0 });
