@@ -656,14 +656,62 @@ function fraysWon(run: Run): string {
 
 function fraysRow(run: Run): HTMLElement | null {
   if (!run.frays.length) return null;
-  return el('div', 'vr-frays', ...run.frays.map((fray) => {
+  return el('ol', 'vr-frays', ...run.frays.map((fray) => {
     const tone = fray.result === 'Won' ? ' is-good' : fray.result === 'Lost' ? ' is-bad' : '';
-    const standing = fray.survivors === null ? '' : `, ${plural(fray.survivors, 'pirate')} standing`;
-    const deaths = fray.deaths.length ? `. Fell: ${byName(fray.deaths).join(', ')}` : '';
+    const crewSize = fray.crew?.length ?? run.crewSize;
+    const standing = fray.survivors === null ? 'Survivors unknown'
+      : crewSize ? `${fray.survivors} / ${crewSize} ${crewSize === 1 ? 'pirate' : 'pirates'} standing` : `${plural(fray.survivors, 'pirate')} standing`;
     const pip = el('span', `vr-fray${tone}`, String(fray.number));
-    pip.title = `Fray ${fray.number}: ${fray.result ?? 'unknown'}${standing}${deaths}`;
-    return pip;
+    if (crewSize && fray.survivors !== null) {
+      pip.classList.add('has-survivors');
+      pip.style.setProperty('--vr-standing', `${Math.max(0, Math.min(1, fray.survivors / crewSize)) * 100}%`);
+    }
+    pip.setAttribute('aria-label', `Fray ${fray.number}: ${fray.result ?? 'unknown'}, ${standing}`);
+    let homunculi: HTMLElement | null = null;
+    if (fray.homunculi !== undefined) {
+      homunculi = el('span', 'vr-homunculus-box', 'H');
+      const total = fray.enemies;
+      const fixed = Math.min(2, total ?? 0);
+      if (total && fray.homunculi <= total - fixed) {
+        homunculi.style.setProperty('--vr-hom-fixed', `${fixed / total * 100}%`);
+        homunculi.style.setProperty('--vr-hom-filled', `${(fixed + fray.homunculi) / total * 100}%`);
+        homunculi.title = `Homunculi: ${fray.homunculi} / ${total} enemies (${Math.round(fray.homunculi / total * 100)}%).`;
+      } else {
+        homunculi.classList.add('is-incomplete');
+        homunculi.title = `Homunculi: ${fray.homunculi}; full enemy team not in the log.`;
+      }
+      homunculi.setAttribute('aria-label', homunculi.title);
+    }
+    let thralls: HTMLElement | null = null;
+    if (fray.thralls?.total) {
+      const { total, alive, died } = fray.thralls;
+      thralls = el('span', 'vr-thrall-box', 'T');
+      thralls.style.setProperty('--vr-thralls-alive', `${alive / total * 100}%`);
+      thralls.style.setProperty('--vr-thralls-before', `${(alive + died) / total * 100}%`);
+      thralls.title = `Thralls: ${alive} / ${total} alive; ${died} died this fray`;
+      thralls.setAttribute('aria-label', thralls.title);
+    }
+    return el('li', 'vr-fray-row', el('span', 'vr-fray-boxes', pip, thralls, homunculi), el('div', 'vr-fray-info',
+      el('span', '', fray.result ?? 'Unknown'),
+      fray.result !== 'Lost' && fray.deaths.length ? el('span', 'vr-fray-losses', `Died: ${byName(fray.deaths).join(', ')}`) : null,
+    ));
   }));
+}
+
+function baronDetails(run: Run): HTMLElement | null {
+  const bouts = run.baronBouts;
+  if (!bouts?.length) return null;
+  const wins = bouts.filter(bout => bout.result === 'Won' || bout.result === 'Survived').length;
+  const completed = bouts.filter(bout => bout.result !== null).length;
+  return el('section', 'vr-baron-details',
+    el('h5', '', `Baron · ${plural(wins, 'win')} / ${plural(completed, 'completed bout')}`),
+    el('ul', 'vr-baron-bouts', ...bouts.map(bout => el('li', '',
+      el('span', 'vr-baron-phase', bout.phase === null ? 'Phase unknown' : `Phase ${bout.phase}`),
+      el('span', '', bout.pirate ?? '--'),
+      el('span', `vr-result${bout.result === 'Lost' ? ' is-bad' : bout.result ? ' is-good' : ''}`,
+        bout.result === 'Won' ? 'Defeated Baron' : bout.result === 'Survived' ? 'Lasted full bout' : bout.result ?? 'Unfinished'),
+    ))),
+  );
 }
 
 function runCard(title: string, run: Run): HTMLElement {
@@ -677,6 +725,7 @@ function runCard(title: string, run: Run): HTMLElement {
       ? el('ul', 'vr-crew', ...run.players.map((name) => el('li', '', name)))
       : null,
     fraysRow(run),
+    baronDetails(run),
     runActions(run),
   );
 }

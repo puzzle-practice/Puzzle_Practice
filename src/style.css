@@ -1467,30 +1467,125 @@ textarea::placeholder {
 }
 
 .vr-frays {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.vr-fray {
+.vr-fray-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.vr-fray-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.vr-fray-losses {
+  color: var(--muted);
+}
+
+.vr-fray-boxes {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.vr-fray,
+.vr-thrall-box,
+.vr-homunculus-box {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  flex: 0 0 28px;
+  height: 28px;
   border: 1px solid var(--border-strong);
   border-radius: 5px;
   color: var(--muted);
   font-size: 0.72rem;
 }
 
+.vr-fray.has-survivors {
+  background: linear-gradient(to top, color-mix(in srgb, currentColor 24%, transparent) var(--vr-standing), transparent var(--vr-standing));
+}
+
+.vr-thrall-box {
+  color: var(--vr-good);
+  border-color: color-mix(in srgb, var(--vr-good) 55%, transparent);
+  background: linear-gradient(to top,
+    color-mix(in srgb, var(--vr-good) 35%, transparent) 0 var(--vr-thralls-alive),
+    color-mix(in srgb, var(--vr-bad) 65%, transparent) var(--vr-thralls-alive) var(--vr-thralls-before),
+    transparent var(--vr-thralls-before));
+}
+
+.vr-homunculus-box {
+  --vr-hom-fixed: 0%;
+  --vr-hom-filled: 0%;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: linear-gradient(to top,
+    transparent 0 var(--vr-hom-fixed),
+    color-mix(in srgb, var(--accent) 45%, transparent) var(--vr-hom-fixed) var(--vr-hom-filled),
+    transparent var(--vr-hom-filled));
+}
+
+.vr-homunculus-box::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  height: var(--vr-hom-fixed);
+  background: repeating-linear-gradient(135deg,
+    color-mix(in srgb, var(--muted) 65%, transparent) 0 1px,
+    color-mix(in srgb, var(--muted) 15%, transparent) 1px 4px);
+}
+
+.vr-homunculus-box.is-incomplete {
+  border-style: dashed;
+}
+
 .vr-fray.is-good {
-  border-color: var(--vr-good);
+  border-color: color-mix(in srgb, var(--vr-good) 55%, transparent);
   color: var(--vr-good);
 }
 
 .vr-fray.is-bad {
-  border-color: var(--vr-bad);
+  border-color: color-mix(in srgb, var(--vr-bad) 55%, transparent);
   color: var(--vr-bad);
+}
+
+.vr-baron-details h5 {
+  margin: 4px 0 6px;
+  font-size: 0.85rem;
+}
+
+.vr-baron-bouts {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+}
+
+.vr-baron-bouts li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+}
+
+.vr-baron-phase {
+  color: var(--muted);
 }
 
 .vr-notes {
