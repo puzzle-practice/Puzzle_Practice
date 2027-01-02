@@ -44,6 +44,8 @@ export interface Fray {
 export interface RunDetails {
   /** Individual Baron bouts, separate from the six pack frays. */
   baronBouts?: import('./baron-rates').BaronBout[];
+  /** Chatlog clock time of the Baron's challenge, stored as if UTC like other log times. */
+  baronStartedAt?: number;
   players: string[];
   crewSize: number | null;
   /** Chests brought aboard, tier 3 to tier 1. */

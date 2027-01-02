@@ -129,11 +129,13 @@ export function parseWoodhallow(events: Iterable<ChatEvent>, onEvent?: (event: C
   if (!ended) return null;
   crew = alphabetize(crew ?? []);
   const baronBouts = parseBaronBouts(recorded, crewSize ?? (crew.length || null), crew);
+  const baronStartedAt = recorded.find(event => baronMessage(event.message) === BARON_CHALLENGE)?.at;
   // Reaching a later fray confirms earlier wins even across a gap in the log.
   const fraysWon = Math.max(0, ...rounds.map((round, index) => round ? index + Number(round.won === true) : 0));
   return {
     players: crew,
     ...(baronBouts.length ? { baronBouts } : {}),
+    ...(baronStartedAt != null ? { baronStartedAt } : {}),
     crewSize: crewSize ?? (crew.length || null),
     loot,
     fraysWon,
