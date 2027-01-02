@@ -201,7 +201,7 @@ export function sortDeathRates(rates: readonly DeathRate[], key: DeathRateColumn
 }
 
 /** The log date of a voyage, YYYY-MM-DD, as the chatlog's day header gives it; null when undated. */
-export function voyageDay(run: Run): string | null {
+export function voyageDay(run: Pick<Run, 'startedAt'>): string | null {
   return run.startedAt === null ? null : new Date(run.startedAt).toISOString().slice(0, 10);
 }
 
@@ -209,7 +209,7 @@ export function voyageDay(run: Run): string | null {
  * Whether a voyage started between two log dates (YYYY-MM-DD), both days included. An empty bound
  * is open. Undated voyages only pass when neither bound is set.
  */
-export function inDateRange(run: Run, from: string, to: string): boolean {
+export function inDateRange(run: Pick<Run, 'startedAt'>, from: string, to: string): boolean {
   if (!from && !to) return true;
   const day = voyageDay(run);
   return day !== null && (!from || day >= from) && (!to || day <= to);

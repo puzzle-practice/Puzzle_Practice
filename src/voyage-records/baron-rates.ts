@@ -6,8 +6,12 @@ export interface BaronBout {
   /** Null when the log records a bout without identifying its champion. */
   pirate: string | null;
   phase: number | null;
-  result: 'Won' | 'Survived' | 'Lost' | null;
+  /** Win is a JSONL success whose defeat/survival breakdown was not recorded. */
+  result: 'Won' | 'Survived' | 'Win' | 'Lost' | null;
 }
+
+/** Baron-only sources never enter voyage records, loot totals or death rates. */
+export type BaronEncounter = Pick<Run, 'expedition' | 'ocean' | 'startedAt' | 'baronStartedAt' | 'baronBouts'>;
 
 /** Baron dialogue can appear as a server message or as speech by the Baron. */
 export function baronMessage(message: string): string {
@@ -83,26 +87,27 @@ export interface BaronRate {
   bouts: number;
   won: number;
   survived: number;
+  unspecifiedWins?: number;
   lost: number;
   /** Consecutive completed wins since the latest loss in the included logs. */
   streak: number;
   rate: number;
   phases: BaronPhaseRate[];
 }
-export type BaronRateColumn = Exclude<keyof BaronRate, 'phases'> | 'wins' | `phase${1 | 2 | 3 | 4 | 5 | 6}` | `phase${1 | 2 | 3 | 4 | 5 | 6}Streak`;
+export type BaronRateColumn = Exclude<keyof BaronRate, 'phases' | 'unspecifiedWins'> | 'wins' | `phase${1 | 2 | 3 | 4 | 5 | 6}` | `phase${1 | 2 | 3 | 4 | 5 | 6}Streak`;
 
 export function baronRateValue(rate: BaronRate, key: BaronRateColumn): string | number | null {
-  if (key === 'wins') return rate.won + rate.survived;
+  if (key === 'wins') return rate.won + rate.survived + (rate.unspecifiedWins ?? 0);
   const phaseKey = /^phase([1-6])(Streak)?$/.exec(key);
   if (phaseKey) {
     const phase = rate.phases[Number(phaseKey[1]) - 1];
     return phase.bouts ? (phaseKey[2] ? phase.streak : phase.rate) : null;
   }
-  return rate[key as Exclude<keyof BaronRate, 'phases'>];
+  return rate[key as Exclude<keyof BaronRate, 'phases' | 'unspecifiedWins'>];
 }
 
 /** Beating the Baron or holding him off for the full bout counts as a win. */
-export function baronRates(runs: Iterable<Run>, phase: number | null = null): BaronRate[] {
+export function baronRates(runs: Iterable<BaronEncounter>, phase: number | null = null): BaronRate[] {
   const rates = new Map<string, BaronRate>();
   const chronological = [...runs].sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity));
   for (const run of chronological) {
@@ -122,8 +127,9 @@ export function baronRates(runs: Iterable<Run>, phase: number | null = null): Ba
       rate.bouts++;
       if (bout.result === 'Won') rate.won++;
       else if (bout.result === 'Survived') rate.survived++;
+      else if (bout.result === 'Win') rate.unspecifiedWins = (rate.unspecifiedWins ?? 0) + 1;
       else rate.lost++;
-      rate.rate = (rate.won + rate.survived) / rate.bouts;
+      rate.rate = (rate.bouts - rate.lost) / rate.bouts;
       rates.set(key, rate);
     }
   }
@@ -140,7 +146,7 @@ export interface BaronPhaseTotal {
 }
 
 /** Overall totals include known outcomes even when the champion was not named. */
-export function baronPhaseTotals(runs: Iterable<Run>): BaronPhaseTotal[] {
+export function baronPhaseTotals(runs: Iterable<BaronEncounter>): BaronPhaseTotal[] {
   const totals: BaronPhaseTotal[] = BARON_PHASES.map(phase => ({ phase, bouts: 0, wins: 0, lost: 0, unattributed: 0, rate: null }));
   for (const run of runs) {
     if (run.expedition !== 'woodhallow') continue;

@@ -11,7 +11,8 @@ import { recordsSwitch } from './switch';
 import { againstRecords, claimedRecords, exportRecords, recordsMessage, standingFor, type AgainstRecord, type Standing } from './known-records';
 import { ignoredRun, runId, withoutIgnoredRuns, type IgnoredRun } from './run-preferences';
 import { debugExport, DEBUG_LOG_INCLUDES } from './debug-log';
-import { BARON_PHASES, baronRates, baronPhaseTotals, baronRateValue, sortBaronRates, type BaronRateColumn } from './baron-rates';
+import { BARON_PHASES, baronRates, baronPhaseTotals, baronRateValue, sortBaronRates, type BaronEncounter, type BaronRateColumn } from './baron-rates';
+import { mergeBaronSources, parseVoyageFile, type ImportedBaronBout } from './baron-import';
 import {
   deathRateMinimumCrew,
   DEATH_RATE_VOYAGES,
@@ -47,7 +48,6 @@ import {
   expeditions,
   expectedFamiliars,
   mergeRuns,
-  parseChatlogFile,
   personalBests,
   recordsByCrewSize,
   topChestShare,
@@ -62,6 +62,7 @@ interface LoadedLog {
   id: string;
   name: string;
   runs: Run[];
+  bouts: ImportedBaronBout[];
   error: string | null;
   /** Only logs chosen with the browser's file picker can be reopened on the next visit. */
   handle?: LogHandle;
@@ -204,16 +205,18 @@ async function addFiles(sources: LogSource[]): Promise<void> {
   const loaded = await Promise.all(fresh.map(async ({ file, handle }): Promise<LoadedLog> => {
     const id = fileId(file);
     try {
-      return { id, name: file.name, runs: await parseChatlogFile(file), error: null, handle };
+      return { id, name: file.name, ...await parseVoyageFile(file), error: null, handle };
     } catch (error) {
       const unreadable = error instanceof Error && error.message.includes('ocean')
         ? 'This log mixes oceans, so it was skipped.'
+        : error instanceof Error && error.message.startsWith('Invalid Baron JSONL') ? error.message
         : "This file couldn't be read.";
-      return { id, name: file.name, runs: [], error: unreadable, handle };
+      return { id, name: file.name, runs: [], bouts: [], error: unreadable, handle };
     }
   }));
   state.reading -= fresh.length;
   state.logs.push(...loaded.filter((log) => !state.logs.some((other) => other.id === log.id)));
+  if (state.deathsView && !state.logs.some(log => log.runs.length) && state.logs.some(log => log.bouts.length)) state.baronView = true;
   state.expedition = null;
   state.ocean = null;
   state.openCrew = null;
@@ -532,7 +535,7 @@ function fileList(): HTMLElement | null {
       'li',
       `vr-file${log.error ? ' is-error' : ''}`,
       el('span', 'vr-file-name', log.name),
-      el('span', 'vr-file-note', log.error ?? (log.runs.length ? plural(log.runs.length, 'voyage') : 'No voyages found')),
+      el('span', 'vr-file-note', log.error ?? (log.bouts.length ? plural(log.bouts.length, 'Baron bout') : log.runs.length ? plural(log.runs.length, 'voyage') : 'No voyages found')),
       remove,
     );
   });
@@ -1084,7 +1087,7 @@ function deathRatesSection(allRuns: Run[], id: ExpeditionId): HTMLElement {
   );
 }
 
-function baronRatesSection(allRuns: Run[]): HTMLElement {
+function baronRatesSection(allRuns: BaronEncounter[]): HTMLElement {
   const runs = allRuns.filter(run => inDateRange(run, state.deathFrom, state.deathTo));
   const all = baronRates(runs, state.baronPhase);
   const phaseTotals = baronPhaseTotals(runs).filter(total => state.baronPhase === null || total.phase === state.baronPhase);
@@ -1293,7 +1296,8 @@ function sendButton(scoped: Run[], runs: Run[]): HTMLElement {
 function resultsSection(): HTMLElement {
   const parsed = state.logs.flatMap((log) => log.runs);
   const runs = mergeRuns(state.logs.map((log) => log.runs));
-  if (!runs.length) {
+  const baron = mergeBaronSources(state.logs.map(log => log.runs), state.logs.map(log => log.bouts));
+  if (!runs.length && !(state.deathsView && baron.length)) {
     return el(
       'div',
       'vr-results',
@@ -1301,18 +1305,20 @@ function resultsSection(): HTMLElement {
       state.logs.length && !state.reading
         ? el('p', 'vr-empty', 'No voyages found yet. Records come from Woodhallow, Cursed Isles and Vampire Lairs voyages in your logs.')
         : null,
+      baron.length ? Object.assign(el('a', 'vr-pill', 'View Baron win %'), { href: '#/death-rates' }) : null,
     );
   }
 
   const choices = state.deathsView ? DEATH_RATE_VOYAGES : EXPEDITION_IDS;
-  const id = state.expedition && choices.includes(state.expedition)
+  const id = state.baronView ? 'woodhallow' : state.expedition && choices.includes(state.expedition)
     ? state.expedition
     : mostCommon(runs.map((run) => run.expedition).filter((kind) => choices.includes(kind))) ?? choices[0];
   const voyageRuns = runs.filter((run) => run.expedition === id);
-  const oceans = [...new Set(voyageRuns.map(oceanKey))].sort();
+  const oceanSources = state.baronView ? baron : voyageRuns;
+  const oceans = [...new Set(oceanSources.map(run => run.ocean ?? ''))].sort();
   const ocean = state.ocean !== null && oceans.includes(state.ocean)
     ? state.ocean
-    : mostCommon(voyageRuns.map(oceanKey)) ?? '';
+    : mostCommon(oceanSources.map(run => run.ocean ?? '')) ?? '';
   const scoped = voyageRuns.filter((run) => oceanKey(run) === ocean);
   // Individually ignored runs count toward totals, but are hidden from history and records.
   const visible = withoutIgnoredRuns(scoped, state.ignoredRuns);
@@ -1334,7 +1340,7 @@ function resultsSection(): HTMLElement {
       'vr-results',
       notice(),
       el('div', 'vr-pickers', voyagePicker(runs, id), oceanPicker(oceans, ocean)),
-      scoped.length ? state.baronView ? baronRatesSection(scoped) : deathRatesSection(scoped, id) : empty,
+      state.baronView ? baronRatesSection(baron.filter(run => (run.ocean ?? '') === ocean)) : scoped.length ? deathRatesSection(scoped, id) : empty,
     );
   }
 
@@ -1366,6 +1372,7 @@ function resultsSection(): HTMLElement {
 export function showVoyageRecords(app: HTMLElement, view: 'records' | 'deaths' = 'records'): void {
   state.deathsView = view === 'deaths';
   if (!state.deathsView) state.baronView = false;
+  else if (!state.logs.some(log => log.runs.length) && state.logs.some(log => log.bouts.length)) state.baronView = true;
   document.title = state.deathsView ? 'Death rates · Puzzle Practice' : 'My records · Voyage Records · Puzzle Practice';
   setNoIndex(state.deathsView);
   const content = el('main', 'vr');
