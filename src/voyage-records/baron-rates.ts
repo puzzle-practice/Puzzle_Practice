@@ -16,8 +16,9 @@ export function baronMessage(message: string): string {
 
 export const BARON_HOWL = 'ARRROOOOOOOOOOOOO!';
 export const BARON_CHALLENGE = "You've bested my pack. Now I will face your champion!";
+export const BARON_FINAL_HOWL = "The Baron's howl shakes the island to its roots! Ye flee to the ship while ye still can.";
 export const BARON_END = new Set([
-  "The Baron's howl shakes the island to its roots! Ye flee to the ship while ye still can.",
+  BARON_FINAL_HOWL,
   'The Grizzled Baron sends ye on yer way. Every chest be yers!',
 ]);
 
@@ -26,8 +27,10 @@ export function parseBaronBouts(events: Iterable<ChatEvent>, crewSize: number | 
   const bouts: BaronBout[] = [];
   let active = false;
   let current: BaronBout | undefined;
+  let confirmedLoss = false;
   const firstPhase = crewSize === null ? null : Math.max(1, 7 - crewSize);
   const start = (pirate: string | null) => {
+    confirmedLoss = false;
     const phase = firstPhase === null ? null : firstPhase + bouts.length;
     current = phase === null || phase <= 6 ? { pirate, phase, result: null } : undefined;
     if (current) bouts.push(current);
@@ -41,13 +44,17 @@ export function parseBaronBouts(events: Iterable<ChatEvent>, crewSize: number | 
     const rallied = message === "Grrr! A lucky blow, nothin' more! Send me yer next champion!";
     const tired = message === "Bah! I tire o' this one. Who's next?";
     const winner = winners.exec(message)?.[1];
+    const finalHowl = message === BARON_HOWL || message === BARON_FINAL_HOWL;
     if (champion) start(champion);
     else {
-      if (!current && (beaten || rallied || tired || winner)) start(beaten ?? (winner && winner !== 'Grizzled Baron' && !winner.includes(',') ? winner : null));
+      if (!current && (beaten || rallied || tired || winner || (bouts.length === 0 && firstPhase === 6 && finalHowl))) {
+        start(beaten ?? (winner && winner !== 'Grizzled Baron' && !winner.includes(',') ? winner : null));
+      }
       if (current) {
         if (beaten && (!current.pirate || beaten.toLowerCase() === current.pirate.toLowerCase())) {
           current.pirate ??= beaten;
           current.result = 'Lost';
+          confirmedLoss = true;
         } else if (rallied) current.result = 'Won';
         else if (tired) current.result = 'Survived';
         else if (current.result === null && winner === 'Grizzled Baron') current.result = 'Lost';
@@ -58,7 +65,7 @@ export function parseBaronBouts(events: Iterable<ChatEvent>, crewSize: number | 
           }
         }
         // The sixth full bout ends with the howl, without the usual "Who's next?" line.
-        if (message === BARON_HOWL && current.phase === 6 && current.result === null) current.result = 'Survived';
+        if (finalHowl && current.phase === 6 && !confirmedLoss && current.result !== 'Won') current.result = 'Survived';
       }
     }
     if (BARON_END.has(message) || message.endsWith('calls the crew back to the ship. Every chest be yers!')) break;

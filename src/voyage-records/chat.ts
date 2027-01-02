@@ -24,6 +24,14 @@ export interface Fray {
   result: 'Won' | 'Lost' | null;
   survivors: number | null;
   deaths: string[];
+  /** Cursed Isles combat details, when the log identifies the opposing team. */
+  kind?: 'Swordfight' | 'Rumble';
+  homunculi?: number;
+  /** Observed swordfight enemy team size, including duplicate NPC names. */
+  enemies?: number;
+  thrallDeaths?: { name: string; at: number | null; clock?: number }[];
+  /** Thralls recruited so far, those still alive, and those lost in this fray. */
+  thralls?: { total: number; alive: number; died: number };
   /**
    * In a lost fray, the pirates who fell soon after it began: within two minutes in Woodhallow and
    * one minute in Vampire Lairs. Only death rates read it.
